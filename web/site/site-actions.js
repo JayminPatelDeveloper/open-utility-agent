@@ -22,6 +22,8 @@ class SiteActions {
     actions.register(SiteActions.billDetailsAction());
     actions.register(SiteActions.goToSectionAction());
     actions.register(SiteActions.openSignInAction());
+    actions.register(SiteActions.payBillAction());
+    actions.register(SiteActions.setProgramAction());
   }
 
   /**
@@ -86,7 +88,7 @@ class SiteActions {
           section: {
             type: "string",
             enum: App.page.sectionIds(),
-            description: "home, account, bill or impact.",
+            description: "home, account, bill, pay or impact.",
           },
         },
       },
@@ -119,6 +121,70 @@ class SiteActions {
   /** Open the sign-in form through the page's own control. */
   static openSignIn() {
     return App.page.openSignIn();
+  }
+
+  /**
+   * Irreversible: pay the bill from the bank account on file. The browser shows the
+   * visitor a confirmation dialog built from the site's own review first.
+   */
+  static payBillAction() {
+    return {
+      name: "pay_bill",
+      description: "Pay the signed-in visitor's bill today from the bank account on file. Use the amount the visitor chose: the full balance or the past-due amount from website_get_portal_state, or an amount they named. If they did not say how much, ask once. The browser shows the visitor the amount, account and new balance to confirm. Returns the receipt with a confirmation number, or ok false with the site's reason.",
+      effect: "irreversible",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["amount"],
+        properties: {
+          amount: {
+            type: "number",
+            minimum: 1,
+            maximum: 100000,
+            description: "Amount in US dollars, such as 132.54.",
+          },
+        },
+      },
+      execute: SiteActions.payBill,
+    };
+  }
+
+  /** Pay through the page's own payment operation. */
+  static payBill(args) {
+    return App.page.payBill(Math.round(args.amount * 100));
+  }
+
+  /**
+   * Irreversible: turn a program on or off after the visitor confirms its terms.
+   */
+  static setProgramAction() {
+    return {
+      name: "set_program",
+      description: "Turn AutoPay, paperless billing, budget billing or outage alerts on or off for the signed-in visitor, when they ask. The browser shows the visitor the terms (such as the budget amount or the first AutoPay date) to confirm. Returns the confirmation number, or ok false with the site's reason (for example, budget billing needs no past-due balance).",
+      effect: "irreversible",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["program", "enroll"],
+        properties: {
+          program: {
+            type: "string",
+            enum: App.page.programIds(),
+            description: "autopay, paperless, budget_billing or outage_alerts.",
+          },
+          enroll: {
+            type: "boolean",
+            description: "true to turn it on, false to turn it off.",
+          },
+        },
+      },
+      execute: SiteActions.setProgram,
+    };
+  }
+
+  /** Change the program through the page's own operation. */
+  static setProgram(args) {
+    return App.page.setProgram(args.program, args.enroll);
   }
 }
 

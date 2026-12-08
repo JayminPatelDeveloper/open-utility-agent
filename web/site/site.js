@@ -17,7 +17,7 @@ export class AssistantMount {
   /**
    * The first chat message once the visitor has a key: what the assistant can do here.
    */
-  static GREETING = "Hi! I can explain your account summary, show you around this site and open the sign-in form for you. Payments, outages and moves are coming soon.";
+  static GREETING = "Hi! I can explain your bill, take a payment and turn AutoPay, paperless billing, budget billing or outage alerts on or off. You confirm every change. Outages and moves are coming soon.";
 
   /**
    * The confirmation dialog's words for each irreversible action. Name each button after
@@ -25,7 +25,18 @@ export class AssistantMount {
    * leave this empty.
    */
   static DIALOGS = {
-    // Piece 3 adds payments, enrollments, arrangements, service orders and outage reports.
+    pay_bill: {
+      title: "Make this payment?",
+      sentence: "Southwest Valley Power will take this payment today from your bank account on file.",
+      confirm: "Pay now",
+      decline: "Don't pay",
+    },
+    set_program: {
+      title: "Change this program?",
+      sentence: "Southwest Valley Power will make this change to your account today.",
+      confirm: "Make the change",
+      decline: "Keep it as it is",
+    },
   };
 
   /**
@@ -167,7 +178,7 @@ export class AssistantMount {
     // runtime's dialog, which names the partner's origin, and this page's check never runs.
     const own = items.length === 1 && items[0].origin === pageOrigin;
     if (own && Object.hasOwn(AssistantMount.DIALOGS, items[0].action)) {
-      const content = AssistantMount.dialogContent(items[0]);
+      const content = await AssistantMount.dialogContent(items[0]);
       if (content.refusal) {
         // A dialog would offer a button that cannot work. The runtime runs nothing
         // and gives the agent this reason as an "Error from tool" message.
@@ -233,10 +244,10 @@ export class AssistantMount {
    * :return: The title, sentence, button labels, details, exact call text and the
    *   site's refusal, if any.
    */
-  static dialogContent(item) {
+  static async dialogContent(item) {
     let details = {};
     try {
-      details = AssistantMount.reviewDetails(item.action, item.arguments) || {};
+      details = (await AssistantMount.reviewDetails(item.action, item.arguments)) || {};
     } catch (error) {
       // The dialog then opens the exact call, and the visitor decides.
       console.error("Could not add details to the confirmation dialog", error);
@@ -259,8 +270,48 @@ export class AssistantMount {
    * :param args: The action's arguments.
    * :return: Details by label, {refusal: reason}, or {} when the action has none.
    */
-  static reviewDetails(action, args) {
-    // No irreversible actions yet (Piece 3 adds them, with details from the wrapper's quotes).
+  /** "2026-12-08" → "Tue, Dec 8, 2026" */
+  static readableDate(iso) {
+    if (!iso) return "";
+    return new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  }
+
+  static async reviewDetails(action, args) {
+    // Southwest Valley Power: details come from the wrapper's own review (a quote with no
+    // side effects), so the dialog shows exactly what will happen, and the commit can
+    // only do what was shown.
+    if (action === "pay_bill") {
+      const review = await App.page.quotePayment(Math.round(args.amount * 100));
+      if (!review.ok) {
+        return { refusal: review.reason };
+      }
+      const q = review.quote;
+      const details = {
+        "Amount": q.amount,
+        "From": q.from,
+        "Payment date": AssistantMount.readableDate(q.postDate),
+        "Balance after payment": q.balanceAfter,
+      };
+      if (q.pastDueBefore !== "$0.00") {
+        details["Past due after payment"] = q.pastDueAfter;
+      }
+      if (q.clearsDisconnectNotice) {
+        details["Disconnection"] = "Cancelled: this clears the past-due balance";
+      }
+      return details;
+    }
+    if (action === "set_program") {
+      const review = await App.page.quoteProgram(args.program, args.enroll);
+      if (!review.ok) {
+        return { refusal: review.reason };
+      }
+      const q = review.quote;
+      const details = { "Program": q.program, "Change": q.change, "Effective": AssistantMount.readableDate(q.effectiveDate) };
+      q.terms.forEach((term, i) => {
+        details[q.terms.length > 1 ? `Terms ${i + 1}` : "Terms"] = term;
+      });
+      return details;
+    }
     return {};
   }
 

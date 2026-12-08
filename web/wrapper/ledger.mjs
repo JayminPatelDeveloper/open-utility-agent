@@ -1,0 +1,56 @@
+// SWVP API wrapper: the visitor's demo ledger.
+//
+// Each payment or program change made in a session is a ledger entry kept in the signed
+// session token. The wrapper sends the ledger to the mock TIBCO on every call, and adds
+// the self-service impact of each entry (calls, truck rolls, paper bills, disconnections
+// avoided) when it records it. A real TIBCO would keep this itself; the ledger exists
+// only so a static demo can give every visitor their own sandbox.
+
+import { money } from "./masking.mjs";
+
+const PROGRAM_NAMES = { AUTOPAY: "AutoPay", PAPERLESS: "Paperless billing", BUDGET_BILLING: "Budget billing", OUTAGE_ALERTS: "Outage alerts" };
+
+/** Options for callTibco that carry the session's ledger. */
+export function withLedger(session, options = {}) {
+  const ledger = session?.ledger ?? [];
+  if (!ledger.length) return options;
+  return { ...options, headers: { ...(options.headers ?? {}), "X-Demo-Ledger": Buffer.from(JSON.stringify(ledger)).toString("base64url") } };
+}
+
+/**
+ * The impact of one completed self-service task. Business rule, kept here so the page
+ * and the assistant count the same way.
+ * @param {object} entry The CIS ledger entry.
+ * @param {object} result The CIS post result (quote fields such as clearsDisconnectNotice, meterType).
+ */
+export function impactOf(entry, result) {
+  if (entry.t === "PAY") {
+    const cleared = Boolean(result.clearsDisconnectNotice);
+    return {
+      task: "payment",
+      label: `Paid ${money(entry.c)}${cleared ? ", disconnection cancelled" : ""}`,
+      truckRolls: cleared && result.meterType === "LEGACY_AMR" ? 2 : 0,
+      paperBills: 0,
+      disconnects: cleared ? 1 : 0,
+    };
+  }
+  if (entry.t === "PRG") {
+    return {
+      task: "program",
+      label: `${PROGRAM_NAMES[entry.p] ?? entry.p} ${entry.e ? "on" : "off"}`,
+      truckRolls: 0,
+      paperBills: entry.p === "PAPERLESS" && entry.e ? 12 : 0,
+      disconnects: 0,
+    };
+  }
+  return { task: "other", label: "Self-service task", truckRolls: 0, paperBills: 0, disconnects: 0 };
+}
+
+/** The session's completed tasks, newest last, for the Impact panel and receipts. */
+export function activityOf(ledger) {
+  return ledger.map((e) => ({
+    date: e.d,
+    confirmation: e.id,
+    ...(e.im ?? impactOf(e, {})),
+  }));
+}

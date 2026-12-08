@@ -44,6 +44,19 @@ export class ImpactModel {
     this.events.push({ at: new Date().toISOString(), truckRolls: 0, paperBills: 0, disconnects: 0, ...event });
   }
 
+  /** Replaces the events with the session's completed tasks from the wrapper. */
+  setEvents(activity) {
+    this.events = (activity ?? []).map((a) => ({
+      at: a.date,
+      task: a.task,
+      label: a.label,
+      ref: a.confirmation,
+      truckRolls: a.truckRolls ?? 0,
+      paperBills: a.paperBills ?? 0,
+      disconnects: a.disconnects ?? 0,
+    }));
+  }
+
   /** Changes one assumption from the Impact page form. Returns false for a bad value. */
   setAssumption(key, value) {
     const n = Number(value);

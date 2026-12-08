@@ -70,6 +70,19 @@ export class ApiClient {
     return result.ok ? { ok: true, customer: result.customer } : result;
   }
 
+  /** Asks the wrapper to review a request. kind: "payments" or "programs". */
+  static async quote(kind, body) {
+    return ApiClient.request(`/api/${kind}/quote`, { method: "POST", body, auth: true });
+  }
+
+  /** Commits a reviewed request and stores the refreshed session token. */
+  static async commit(kind, quoteToken) {
+    const result = await ApiClient.request(`/api/${kind}`, { method: "POST", body: { quoteToken }, auth: true });
+    if (result.ok && result.session) ApiClient.writeSession(result.session);
+    if (result.ok) delete result.session;
+    return result;
+  }
+
   /** The signed-in customer's bills, history and explanation. */
   static async bills() {
     return ApiClient.request("/api/bills", { auth: true });

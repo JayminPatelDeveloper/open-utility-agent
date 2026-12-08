@@ -50,7 +50,16 @@ Stop with **Ctrl+C**.
   **Model** to `openai/gpt-oss-120b` under Advanced settings if it is not already, then
   **Save and start**. Try: "What do I owe and when is it due?", "Why is my bill so high
   this month?" (as Maria), "Show me my usage for the last year as a chart", "I want to sign in",
-  "Show me the Impact page", "Can I pay my bill here?".
+  "Show me the Impact page", "Pay my past-due balance" (as James), "Turn on paperless billing".
+- **Pay** and **programs**: pay the full balance, the past-due amount or another amount from
+  the bank account on file, and turn AutoPay, paperless billing, budget billing or outage
+  alerts on or off (on My account). Every change goes **review → confirm → receipt**, on the
+  page or through the assistant's confirmation dialog, and the **Impact** page counts calls,
+  truck rolls, disconnections and paper bills avoided. Try James: pay the past-due amount
+  (the disconnection is cancelled), then turn on budget billing.
+- **Demo sandbox:** there is no database. Each visitor's payments and program changes live in
+  a ledger inside their signed session token; the wrapper sends it to the mock TIBCO with
+  every call. Signing out (or a new sign-in) starts fresh.
 - **My bill** shows the latest bill, its charges, 13 bills of usage and why the bill changed
   (billing days, weather, daily use, price tier, same time last year). Bills come from a
   fictional tariff (RS-1), fictional weather and synthetic usage, computed relative to today.
@@ -148,13 +157,16 @@ open-utility-agent/
 │  │  ├─ agent-manifest.json, links.json
 │  │  ├─ southwest_valley_power.network.json, agent-mcp.json, .well-known/, bridge/  (generated)
 │  │  └─ runtime/            Cognizant agentic-web runtime (copied unchanged)
-│  ├─ wrapper/               portable API wrapper: tibco-client, session, masking, auth, account, billing, health
-│  ├─ netlify/functions/     thin handlers → wrapper (/api/health, /api/auth/login, /api/account/summary, /api/bills)
+│  ├─ wrapper/               portable API wrapper: tibco-client, session (tokens + quotes), ledger, masking,
+│  │                         auth, account, billing, programs, payments, health
+│  ├─ netlify/functions/     thin handlers → wrapper (/api/health, /api/auth/login, /api/account/summary,
+│  │                         /api/bills, /api/payments[/quote], /api/programs[/quote])
 │  └─ netlify.toml
 ├─ tibco-mock/               Netlify site #2 (base directory: tibco-mock)
 │  ├─ data/                  synthetic customers, fictional tariff, weather and usage profiles
 │  ├─ services/              mock ESB operations (ping, CIS) + service-key check
-│  ├─ netlify/functions/     thin handlers (/esb/ping, /esb/cis/authenticate, /esb/cis/accounts/:n/summary, /esb/cis/accounts/:n/bills)
+│  ├─ netlify/functions/     thin handlers (/esb/ping, /esb/cis/authenticate, /esb/cis/accounts/:n/summary,
+│  │                         …/bills, …/payments[/quote], …/programs[/quote])
 │  ├─ public/                info page
 │  └─ netlify.toml
 ├─ scripts/dev.mjs           local server for both tiers (no installs)

@@ -1,0 +1,169 @@
+// SWVP API wrapper: pay a bill and change programs, with review (quote) then commit.
+//
+// Quote: asks CIS what the request would do, with no side effects, and returns a signed
+// quote token plus customer-safe details for the review screen or confirmation dialog.
+// Commit: accepts only a valid quote token for an unchanged account, posts to CIS with
+// the quote's idempotency key (a retry never acts twice), records the entry and its
+// impact in the session ledger, and returns a receipt with a fresh session token.
+//
+// Demo limitation: the ledger lives in the visitor's session token, so a visitor who
+// deliberately reuses an older token could replay a commit inside their own sandbox.
+// It changes only their own fictional data. A real TIBCO keeps idempotency keys itself.
+
+import { callTibco } from "./tibco-client.mjs";
+import { maskTail, money } from "./masking.mjs";
+import { createQuote, reissueSession, requireSession, verifyQuote } from "./session.mjs";
+import { impactOf, withLedger } from "./ledger.mjs";
+import { fetchAccountSummary } from "./account.mjs";
+import { tibcoFailure } from "./http.mjs";
+
+export const PROGRAM_IDS = Object.freeze({
+  autopay: "AUTOPAY",
+  paperless: "PAPERLESS",
+  budget_billing: "BUDGET_BILLING",
+  outage_alerts: "OUTAGE_ALERTS",
+});
+const PROGRAM_NAMES = { AUTOPAY: "AutoPay", PAPERLESS: "Paperless billing", BUDGET_BILLING: "Budget billing", OUTAGE_ALERTS: "Outage alerts" };
+
+function accountPath(session, op) {
+  return `/esb/cis/accounts/${encodeURIComponent(session.accountNumber)}/${op}`;
+}
+
+/** Maps a CIS refusal (3xxx) to a plain answer; anything else to a service error. */
+function refusalOrFailure(error) {
+  if (error.kind === "tibco_error" && /^3\d{3}$/.test(error.code ?? "")) {
+    return { status: 422, body: { ok: false, reason: "refused", code: error.code, message: error.message } };
+  }
+  return tibcoFailure(error);
+}
+
+/** "2026-12-23" → "Wed, Dec 23, 2026" */
+function readableDate(iso) {
+  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+function maskEmail(email) {
+  const [user, domain] = String(email).split("@");
+  return `${user.charAt(0)}•••@${domain}`;
+}
+
+/** Customer-safe review details for a payment quote. */
+function paymentDetails(q) {
+  return {
+    amount: money(q.amountCents),
+    amountCents: q.amountCents,
+    from: `Bank account ${maskTail(q.bankOnFile.accountNumber)}`,
+    postDate: q.postDate,
+    balanceBefore: money(q.balanceBeforeCents),
+    balanceAfter: money(q.balanceAfterCents),
+    pastDueBefore: money(q.pastDueBeforeCents),
+    pastDueAfter: money(q.pastDueAfterCents),
+    clearsDisconnectNotice: Boolean(q.clearsDisconnectNotice),
+  };
+}
+
+/** Customer-safe review details for a program quote. */
+function programDetails(q) {
+  const t = q.terms ?? {};
+  const terms = [];
+  if (t.monthlyAmountCents) terms.push(`Monthly budget amount: ${money(t.monthlyAmountCents)}, starting with ${t.startsWith}.`);
+  if (t.settleUp) terms.push(t.settleUp);
+  if (t.drafts) terms.push(`AutoPay takes ${t.drafts} from Bank account ${maskTail(t.bankOnFile.accountNumber)}.`);
+  if (t.firstDraftDate) terms.push(`First automatic payment: ${readableDate(t.firstDraftDate)}.`);
+  if (t.email) terms.push(`Bills will be emailed to ${maskEmail(t.email)}; paper bills stop ${t.paperBillsStop}.`);
+  if (t.phone) terms.push(`Alerts will be sent by ${t.channel} to the phone ending ${String(t.phone).slice(-4)}.`);
+  return {
+    program: PROGRAM_NAMES[q.program] ?? q.program,
+    change: q.enroll ? "Turn on" : "Turn off",
+    effectiveDate: q.effectiveDate,
+    terms,
+  };
+}
+
+/** POST /api/payments/quote { amountCents } */
+export async function quotePaymentRequest(env, token, input, options = {}) {
+  const check = requireSession(env, token);
+  if (!check.ok) return { status: check.status, body: check.body };
+  const amountCents = Number(input?.amountCents);
+  if (!Number.isInteger(amountCents)) {
+    return { status: 400, body: { ok: false, reason: "invalid_input", field: "amountCents", message: "Enter the amount to pay." } };
+  }
+  const res = await callTibco(env, accountPath(check.session, "payments/quote"), withLedger(check.session, { ...options, method: "POST", body: { amountCents } }));
+  if (!res.ok) return refusalOrFailure(res.error);
+  const quote = createQuote(check.session, "PAY", { amountCents }, env);
+  return { status: 200, body: { ok: true, quote: { token: quote.token, expiresAt: quote.expiresAt, ...paymentDetails(res.body) } } };
+}
+
+/** POST /api/programs/quote { program, enroll } */
+export async function quoteProgramRequest(env, token, input, options = {}) {
+  const check = requireSession(env, token);
+  if (!check.ok) return { status: check.status, body: check.body };
+  const program = PROGRAM_IDS[input?.program];
+  if (!program || typeof input?.enroll !== "boolean") {
+    return { status: 400, body: { ok: false, reason: "invalid_input", field: "program", message: "Choose a program and whether to turn it on or off." } };
+  }
+  const res = await callTibco(env, accountPath(check.session, "programs/quote"), withLedger(check.session, { ...options, method: "POST", body: { program, enroll: input.enroll } }));
+  if (!res.ok) return refusalOrFailure(res.error);
+  const quote = createQuote(check.session, "PRG", { program, enroll: input.enroll }, env);
+  return { status: 200, body: { ok: true, quote: { token: quote.token, expiresAt: quote.expiresAt, ...programDetails(res.body) } } };
+}
+
+/** The receipt for a request that was already posted: from the stored ledger entry. */
+function receiptFromEntry(entry) {
+  if (entry.t === "PAY") {
+    return { confirmation: entry.id, amount: money(entry.c), amountCents: entry.c, postDate: entry.d, duplicate: true, note: "This payment was already made; it was not charged again." };
+  }
+  return { confirmation: entry.id, program: PROGRAM_NAMES[entry.p] ?? entry.p, change: entry.e ? "Turn on" : "Turn off", effectiveDate: entry.d, duplicate: true, note: "This change was already made." };
+}
+
+/**
+ * Commits a reviewed quote. Shared by payments and program changes.
+ * @param {"PAY"|"PRG"} kind
+ */
+async function commit(env, token, input, kind, options) {
+  const check = requireSession(env, token);
+  if (!check.ok) return { status: check.status, body: check.body };
+  const { session } = check;
+  const quoteCheck = verifyQuote(input?.quoteToken, kind, session, env);
+  if (!quoteCheck.ok) return { status: quoteCheck.status, body: quoteCheck.body };
+  const q = quoteCheck.quote;
+
+  const op = kind === "PAY" ? "payments" : "programs";
+  const body = { ...q.params, idempotencyKey: q.key };
+  const res = await callTibco(env, accountPath(session, op), withLedger(session, { ...options, method: "POST", body }));
+  if (!res.ok) return refusalOrFailure(res.error);
+
+  let ledger = session.ledger;
+  if (!res.body.duplicate) {
+    ledger = [...ledger, { ...res.body.entry, im: impactOf(res.body.entry, res.body) }];
+  }
+  const entry = ledger.find((e) => e.k === q.key) ?? res.body.entry;
+  const fresh = reissueSession(session, ledger, env);
+  const summary = await fetchAccountSummary(env, session.accountNumber, options, { ...session, ledger });
+
+  const receipt = res.body.duplicate
+    ? receiptFromEntry(entry)
+    : kind === "PAY"
+      ? { confirmation: entry.id, ...paymentDetails(res.body), duplicate: false }
+      : { confirmation: entry.id, ...programDetails(res.body), duplicate: false };
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      receipt,
+      impact: entry.im ?? null,
+      session: { token: fresh.token, expiresAt: fresh.expiresAt },
+      customer: summary.ok ? summary.customer : null,
+    },
+  };
+}
+
+/** POST /api/payments { quoteToken } */
+export function commitPaymentRequest(env, token, input, options = {}) {
+  return commit(env, token, input, "PAY", options);
+}
+
+/** POST /api/programs { quoteToken } */
+export function commitProgramRequest(env, token, input, options = {}) {
+  return commit(env, token, input, "PRG", options);
+}

@@ -12,13 +12,21 @@ const SECTIONS = Object.freeze({
   home: "Home",
   account: "My account",
   bill: "My bill",
+  pay: "Pay",
   impact: "Impact",
 });
 
+export const PROGRAMS = Object.freeze({
+  autopay: "AutoPay",
+  paperless: "Paperless billing",
+  budget_billing: "Budget billing",
+  outage_alerts: "Outage alerts",
+});
+
+const PROGRAM_KEYS = Object.freeze({ autopay: "autopay", paperless: "paperless", budget_billing: "budgetBilling", outage_alerts: "outageAlerts" });
+
 const COMING_SOON = Object.freeze([
   "outage status and outage reporting",
-  "paying a bill",
-  "AutoPay, paperless billing and budget billing enrollment",
   "payment arrangements for past-due balances",
   "starting, stopping or transferring service",
 ]);
@@ -44,6 +52,12 @@ function agentCustomer(customer) {
   return copy;
 }
 
+/** A quote without its signed token: what the page shows and the agent may read. */
+function publicQuote(quote) {
+  const { token, ...rest } = quote;
+  return rest;
+}
+
 class PortalPage {
   constructor() {
     this.section = "home";
@@ -51,8 +65,16 @@ class PortalPage {
     this.bills = null;
     this.billsError = null;
     this.signInOpen = false;
+    this.pending = null;        // the quote the visitor is reviewing
+    this.lastReceipt = null;    // the latest receipt, shown on the page
     this.impact = new ImpactModel();
     this.listeners = new Set();
+  }
+
+  /** Stores a fresh account summary and the session's completed tasks. */
+  setCustomer(customer) {
+    this.customer = customer;
+    this.impact.setEvents(customer?.activity ?? []);
   }
 
   /** Section ids the page offers today. */
@@ -82,7 +104,7 @@ class PortalPage {
    */
   async getState() {
     if (ApiClient.hasSession()) await this.refreshAccount();
-    else this.customer = null;
+    else this.setCustomer(null);
     const signedIn = Boolean(this.customer);
     return {
       site: "Southwest Valley Power, a fictional demo electric utility. All data is synthetic.",
@@ -94,7 +116,7 @@ class PortalPage {
         ? null
         : "The visitor is not signed in. Only the visitor can sign in, with the Sign in form at the top of this page. Never ask for a username or password in chat.",
       availableNow: signedIn
-        ? ["account summary: balance, due date, past-due amount, meter type, rate plan, programs", "bill details, 13 months of usage and why the latest bill changed", "the Impact page"]
+        ? ["account summary: balance, due date, past-due amount, meter type, rate plan, programs", "bill details, 13 months of usage and why the latest bill changed", "paying the bill from the bank account on file", "turning AutoPay, paperless billing, budget billing and outage alerts on or off", "the Impact page"]
         : ["the Impact page", "signing in on the page to see an account summary"],
       comingSoon: [...COMING_SOON],
       contact: { ...CONTACT },
@@ -130,8 +152,10 @@ class PortalPage {
   async signIn(username, password) {
     const result = await ApiClient.login(username, password);
     if (result.ok) {
-      this.customer = result.customer;
+      this.setCustomer(result.customer);
       this.bills = null;
+      this.pending = null;
+      this.lastReceipt = null;
       this.signInOpen = false;
     }
     this.notify();
@@ -152,7 +176,7 @@ class PortalPage {
       this.bills = result;
       this.billsError = null;
     } else {
-      if (result.reason === "sign_in_required") this.customer = null;
+      if (result.reason === "sign_in_required") this.setCustomer(null);
       this.billsError = result.message || "Bills could not be loaded.";
     }
     this.notify();
@@ -177,12 +201,107 @@ class PortalPage {
     };
   }
 
+  /** Program ids for the agent's schema. */
+  programIds() {
+    return Object.keys(PROGRAMS);
+  }
+
+  /**
+   * Reviews a payment with no side effects (the read-only check before payBill).
+   * @param {number} amountCents
+   * @returns {Promise<object>} { ok, quote } with customer-safe details, or { ok: false, reason }.
+   */
+  async quotePayment(amountCents) {
+    if (!this.customer) return { ok: false, reason: "The visitor is not signed in. Paying needs sign-in on the page." };
+    const result = await ApiClient.quote("payments", { amountCents });
+    if (!result.ok) {
+      this.pending = null;
+      this.notify();
+      return { ok: false, reason: result.message || "The payment could not be reviewed." };
+    }
+    this.pending = { kind: "payment", amountCents, quote: result.quote };
+    this.notify();
+    return { ok: true, quote: publicQuote(result.quote) };
+  }
+
+  /**
+   * Pays the bill from the bank account on file. Needs a review of the same amount
+   * first (quotePayment), which the page's review step and the assistant's
+   * confirmation dialog both do.
+   * @param {number} amountCents
+   */
+  async payBill(amountCents) {
+    const p = this.pending;
+    if (!p || p.kind !== "payment" || p.amountCents !== amountCents) {
+      return { ok: false, reason: "Review the payment first, so the visitor sees the amount and account before paying." };
+    }
+    return this.commitPending("payments");
+  }
+
+  /**
+   * Reviews turning a program on or off, with no side effects.
+   * @param {string} program One of programIds().
+   * @param {boolean} enroll
+   */
+  async quoteProgram(program, enroll) {
+    if (!this.customer) return { ok: false, reason: "The visitor is not signed in. Programs need sign-in on the page." };
+    if (!Object.hasOwn(PROGRAMS, program)) return { ok: false, reason: `Unknown program "${program}".`, field: "program" };
+    const result = await ApiClient.quote("programs", { program, enroll });
+    if (!result.ok) {
+      this.pending = null;
+      this.notify();
+      return { ok: false, reason: result.message || "The change could not be reviewed." };
+    }
+    this.pending = { kind: "program", program, enroll, quote: result.quote };
+    this.notify();
+    return { ok: true, quote: publicQuote(result.quote) };
+  }
+
+  /** Turns a program on or off after a review of the same change (quoteProgram). */
+  async setProgram(program, enroll) {
+    const p = this.pending;
+    if (!p || p.kind !== "program" || p.program !== program || p.enroll !== enroll) {
+      return { ok: false, reason: "Review the change first, so the visitor sees its terms." };
+    }
+    return this.commitPending("programs");
+  }
+
+  /** Hides the latest receipt. */
+  clearReceipt() {
+    this.lastReceipt = null;
+    this.notify();
+  }
+
+  /** Drops the review without doing anything. */
+  cancelPending() {
+    this.pending = null;
+    this.notify();
+    return { ok: true };
+  }
+
+  async commitPending(kind) {
+    const result = await ApiClient.commit(kind, this.pending.quote.token);
+    this.pending = null;
+    if (!result.ok) {
+      if (result.reason === "sign_in_required") this.setCustomer(null);
+      this.notify();
+      return { ok: false, reason: result.message || "It could not be completed." };
+    }
+    if (result.customer) this.setCustomer(result.customer);
+    this.bills = null;
+    this.lastReceipt = { kind, ...result.receipt };
+    this.notify();
+    return { ok: true, receipt: structuredClone(result.receipt), impact: result.impact ? result.impact.label : null };
+  }
+
   /** Signs out and forgets the account. */
   signOut() {
     ApiClient.clearSession();
-    this.customer = null;
+    this.setCustomer(null);
     this.bills = null;
-    if (this.section === "account" || this.section === "bill") this.section = "home";
+    this.pending = null;
+    this.lastReceipt = null;
+    if (["account", "bill", "pay"].includes(this.section)) this.section = "home";
     this.notify();
     return { ok: true };
   }
@@ -191,9 +310,9 @@ class PortalPage {
   async refreshAccount() {
     const result = await ApiClient.accountSummary();
     if (result.ok) {
-      this.customer = result.customer;
+      this.setCustomer(result.customer);
     } else if (result.reason === "sign_in_required") {
-      this.customer = null;
+      this.setCustomer(null);
     }
     return result;
   }
@@ -201,5 +320,7 @@ class PortalPage {
 
 export class App {
   static SECTIONS = SECTIONS;
+  static PROGRAMS = PROGRAMS;
+  static PROGRAM_KEYS = PROGRAM_KEYS;
   static page = new PortalPage();
 }

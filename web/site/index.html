@@ -24,9 +24,9 @@
         <a href="#/home" data-nav="home">Home</a>
         <a href="#/account" data-nav="account">My account</a>
         <a href="#/bill" data-nav="bill">My bill</a>
+        <a href="#/pay" data-nav="pay">Pay</a>
         <a href="#/impact" data-nav="impact">Impact</a>
         <span class="soon" title="Coming in the next build piece">Outages</span>
-        <span class="soon" title="Coming in the next build piece">Pay</span>
         <span class="soon" title="Coming in the next build piece">Start / stop</span>
       </nav>
       <div class="auth">
@@ -130,7 +130,17 @@
               <button id="account-refresh" type="button">Refresh</button>
             </div>
             <ul class="programs" id="acct-programs"></ul>
-            <p class="muted small"><a href="#/bill">See bill details and why your bill changed</a>. Paying and enrolling arrive in the next build piece.</p>
+            <div id="prog-review" class="review" hidden>
+              <h3 id="prog-review-title"></h3>
+              <ul id="prog-review-terms"></ul>
+              <div class="row">
+                <button id="prog-confirm" type="button" class="primary">Confirm</button>
+                <button id="prog-cancel" type="button" class="link-button">Cancel</button>
+              </div>
+            </div>
+            <p id="prog-error" class="error" role="alert"></p>
+            <p id="prog-receipt" class="receipt" role="status" hidden></p>
+            <p class="muted small"><a href="#/bill">See bill details and why your bill changed</a> · <a href="#/pay">Pay my bill</a></p>
           </section>
         </div>
       </section>
@@ -178,6 +188,47 @@
               <p class="muted small">Enrolling in budget billing and paying arrive in the next build piece.</p>
             </section>
           </div>
+        </div>
+      </section>
+
+      <section id="view-pay" aria-labelledby="pay-title" hidden>
+        <h1 id="pay-title">Pay my bill</h1>
+        <div id="pay-signed-out" class="card">
+          <p>Sign in to pay your bill from your bank account on file.</p>
+          <button id="pay-signin" type="button" class="primary">Sign in</button>
+        </div>
+        <div id="pay-area" hidden>
+          <section id="pay-form-card" class="card" aria-labelledby="pay-form-title">
+            <h2 id="pay-form-title">Choose an amount</h2>
+            <form id="pay-form" novalidate>
+              <fieldset class="choices">
+                <legend class="sr-only">Amount</legend>
+                <label class="choice"><input type="radio" name="pay-amount" id="pay-full" value="full" checked> <span>Full balance <strong id="pay-full-amount"></strong></span></label>
+                <label class="choice" id="pay-pastdue-row"><input type="radio" name="pay-amount" id="pay-pastdue" value="pastdue"> <span>Past-due amount <strong id="pay-pastdue-amount"></strong></span></label>
+                <label class="choice"><input type="radio" name="pay-amount" id="pay-other" value="other"> <span>Other amount</span></label>
+                <label for="pay-other-amount" class="sr-only">Other amount in dollars</label>
+                <input id="pay-other-amount" type="number" min="1" step="0.01" inputmode="decimal" placeholder="0.00">
+              </fieldset>
+              <p class="muted small">Paid today from <span id="pay-method"></span>.</p>
+              <p id="pay-error" class="error" role="alert"></p>
+              <button id="pay-review-btn" type="submit" class="primary">Review payment</button>
+            </form>
+          </section>
+          <section id="pay-review" class="card review" aria-labelledby="pay-review-title" hidden>
+            <h2 id="pay-review-title">Review your payment</h2>
+            <dl class="facts" id="pay-review-facts"></dl>
+            <p id="pay-review-note" class="note"></p>
+            <div class="row">
+              <button id="pay-confirm" type="button" class="primary">Pay now</button>
+              <button id="pay-change" type="button" class="link-button">Change amount</button>
+            </div>
+          </section>
+          <section id="pay-receipt" class="card receipt-card" aria-labelledby="pay-receipt-title" role="status" hidden>
+            <h2 id="pay-receipt-title">Payment received</h2>
+            <dl class="facts" id="pay-receipt-facts"></dl>
+            <p id="pay-receipt-note" class="note"></p>
+            <button id="pay-done" type="button">Done</button>
+          </section>
         </div>
       </section>
 

@@ -14,10 +14,10 @@
       "sample_queries": [
         "What do I owe and when is it due?",
         "Why is my bill so high this month?",
+        "Pay my past-due balance.",
+        "Turn on paperless billing.",
         "Show me the Impact page.",
-        "I want to sign in.",
-        "Can I pay my bill here?",
-        "Is my service going to be disconnected?"
+        "Can I report an outage here?"
       ]
     }
   ],
@@ -76,7 +76,9 @@
       "get_portal_state",
       "get_bill_details",
       "go_to_section",
-      "open_sign_in"
+      "open_sign_in",
+      "pay_bill",
+      "set_program"
     ]
   }
 }

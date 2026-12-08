@@ -50,6 +50,7 @@ function render(page) {
 
   renderAccount(c);
   renderBill(page);
+  renderPay(page);
   renderImpact(page.impact);
 
   // Load bills the first time the bill section is shown while signed in.
@@ -181,15 +182,111 @@ function renderAccount(c) {
     ? `Past-due balance of ${c.pastDue}. Service is scheduled for disconnection on ${formatDate(c.disconnectNotice.scheduledDate)} unless it is paid or a payment arrangement is made.`
     : "";
 
-  const labels = { autopay: "AutoPay", paperless: "Paperless billing", budgetBilling: "Budget billing", outageAlerts: "Outage alerts" };
+  renderPrograms(App.page);
+}
+
+function renderPrograms(page) {
+  const c = page.customer;
   const list = $("acct-programs");
-  list.replaceChildren(...Object.entries(labels).map(([key, label]) => {
+  list.replaceChildren(...Object.entries(App.PROGRAMS).map(([id, label]) => {
+    const on = Boolean(c.programs[App.PROGRAM_KEYS[id]]);
     const li = document.createElement("li");
-    const on = Boolean(c.programs[key]);
     li.className = on ? "on" : "off";
-    li.textContent = `${label}: ${on ? "On" : "Off"}`;
+    const text = document.createElement("span");
+    text.textContent = `${label}: ${on ? "On" : "Off"}`;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "small-button";
+    btn.textContent = on ? "Turn off" : "Turn on";
+    btn.addEventListener("click", async () => {
+      $("prog-error").textContent = "";
+      btn.disabled = true;
+      const r = await page.quoteProgram(id, !on);
+      btn.disabled = false;
+      if (!r.ok) $("prog-error").textContent = r.reason;
+    });
+    li.append(text, btn);
     return li;
   }));
+
+  const pending = page.pending?.kind === "program" ? page.pending : null;
+  $("prog-review").hidden = !pending;
+  if (pending) {
+    const q = pending.quote;
+    $("prog-review-title").textContent = `${q.change} ${q.program}?`;
+    $("prog-review-terms").replaceChildren(...(q.terms.length ? q.terms : ["No other changes to your account."]).map((t) => {
+      const li = document.createElement("li");
+      li.textContent = t;
+      return li;
+    }));
+    $("prog-confirm").textContent = `${q.change} ${q.program}`;
+  }
+  const r = page.lastReceipt?.kind === "programs" ? page.lastReceipt : null;
+  $("prog-receipt").hidden = !r;
+  $("prog-receipt").textContent = r ? `Done: ${r.program} ${r.change === "Turn on" ? "turned on" : "turned off"}. Confirmation ${r.confirmation}.${r.duplicate ? " (It was already done.)" : ""}` : "";
+}
+
+function cents(amountText) {
+  const n = Number(String(amountText).replace(/[$,]/g, ""));
+  return Number.isFinite(n) ? Math.round(n * 100) : NaN;
+}
+
+function facts(dl, rows) {
+  dl.replaceChildren(...rows.filter(Boolean).flatMap(([k, v]) => {
+    const dt = document.createElement("dt");
+    dt.textContent = k;
+    const dd = document.createElement("dd");
+    dd.textContent = v;
+    return [dt, dd];
+  }));
+}
+
+function renderPay(page) {
+  const c = page.customer;
+  $("pay-signed-out").hidden = Boolean(c);
+  $("pay-area").hidden = !c;
+  if (!c) return;
+
+  const pending = page.pending?.kind === "payment" ? page.pending : null;
+  const receipt = page.lastReceipt?.kind === "payments" ? page.lastReceipt : null;
+  $("pay-form-card").hidden = Boolean(pending || receipt);
+  $("pay-review").hidden = !pending;
+  $("pay-receipt").hidden = !receipt;
+
+  $("pay-full-amount").textContent = c.balance;
+  $("pay-pastdue-amount").textContent = c.pastDue;
+  $("pay-pastdue-row").hidden = !(c.pastDueCents > 0 && c.pastDueCents < c.balanceCents);
+  $("pay-method").textContent = c.paymentMethod;
+  const nothingDue = c.balanceCents <= 0;
+  $("pay-review-btn").disabled = nothingDue;
+  if (nothingDue && !receipt) $("pay-error").textContent = "Nothing is due right now. Thank you!";
+
+  if (pending) {
+    const q = pending.quote;
+    facts($("pay-review-facts"), [
+      ["Amount", q.amount],
+      ["From", q.from],
+      ["Payment date", formatDate(q.postDate)],
+      ["Balance after payment", q.balanceAfter],
+      q.pastDueBefore !== "$0.00" ? ["Past due after payment", q.pastDueAfter] : null,
+    ]);
+    $("pay-review-note").textContent = q.clearsDisconnectNotice
+      ? "This payment clears the past-due balance, so the scheduled disconnection is cancelled."
+      : "";
+    $("pay-confirm").textContent = `Pay ${q.amount} now`;
+  }
+  if (receipt) {
+    facts($("pay-receipt-facts"), [
+      ["Confirmation", receipt.confirmation],
+      ["Amount", receipt.amount],
+      receipt.from ? ["From", receipt.from] : null,
+      ["Date", formatDate(receipt.postDate)],
+      ["Balance now", c.balance],
+    ]);
+    $("pay-receipt-note").textContent = receipt.duplicate
+      ? receipt.note
+      : receipt.clearsDisconnectNotice ? "Your past-due balance is paid and the scheduled disconnection is cancelled." : "";
+  }
 }
 
 function renderImpact(impact) {
@@ -239,6 +336,43 @@ function wire() {
     $("signin-username").focus();
   });
   $("signout").addEventListener("click", () => page.signOut());
+  $("pay-signin").addEventListener("click", () => {
+    page.openSignIn();
+    $("signin-username").focus();
+  });
+  $("pay-other-amount").addEventListener("focus", () => { $("pay-other").checked = true; });
+  $("pay-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const choice = document.querySelector('input[name="pay-amount"]:checked')?.value;
+    const c = page.customer;
+    const amount = choice === "full" ? c.balanceCents : choice === "pastdue" ? c.pastDueCents : cents($("pay-other-amount").value);
+    $("pay-error").textContent = "";
+    if (!Number.isInteger(amount) || amount <= 0) {
+      $("pay-error").textContent = "Enter an amount to pay.";
+      return;
+    }
+    $("pay-review-btn").disabled = true;
+    const r = await page.quotePayment(amount);
+    $("pay-review-btn").disabled = false;
+    if (!r.ok) $("pay-error").textContent = r.reason;
+  });
+  $("pay-confirm").addEventListener("click", async () => {
+    $("pay-confirm").disabled = true;
+    const r = await page.payBill(page.pending?.amountCents);
+    $("pay-confirm").disabled = false;
+    if (!r.ok) $("pay-error").textContent = r.reason;
+  });
+  $("pay-change").addEventListener("click", () => page.cancelPending());
+  $("pay-done").addEventListener("click", () => page.clearReceipt());
+  $("prog-confirm").addEventListener("click", async () => {
+    const p = page.pending;
+    if (!p) return;
+    $("prog-confirm").disabled = true;
+    const r = await page.setProgram(p.program, p.enroll);
+    $("prog-confirm").disabled = false;
+    if (!r.ok) $("prog-error").textContent = r.reason;
+  });
+  $("prog-cancel").addEventListener("click", () => page.cancelPending());
   $("bill-signin").addEventListener("click", () => {
     page.openSignIn();
     $("signin-username").focus();

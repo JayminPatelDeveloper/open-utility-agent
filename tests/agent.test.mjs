@@ -78,7 +78,7 @@ test("signed out: the state says so and offers the sign-in form", async () => {
   assert.equal(state.signedIn, false);
   assert.equal(state.customer, null);
   assert.match(state.signIn, /Never ask for a username or password/);
-  assert.ok(state.comingSoon.some((s) => /paying a bill/.test(s)));
+  assert.ok(state.comingSoon.some((s) => /payment arrangements/.test(s)));
 });
 
 test("the front agent reads state through the runtime, within the call budget", async (t) => {
@@ -186,7 +186,87 @@ test("a different signed-in customer is a different chat identity", () => {
   assert.equal(maria, AssistantMount.identityOf({ customer: { name: "Maria L.", account: "••2177" } }));
 });
 
-test("site.js has a greeting and no confirmation dialogs yet", () => {
+test("site.js has a greeting and a dialog for each irreversible action", async () => {
   assert.ok(AssistantMount.GREETING.length > 20);
-  assert.deepEqual(Object.keys(AssistantMount.DIALOGS), []);
+  const reg = await registry();
+  const irreversible = reg.catalog({ base: BASE, network: NETWORK }).filter((e) => e.effect === "irreversible").map((e) => e.name).sort();
+  assert.deepEqual(irreversible, ["pay_bill", "set_program"]);
+  assert.deepEqual(Object.keys(AssistantMount.DIALOGS).sort(), irreversible);
+});
+
+/** Runs an irreversible action the way the browser does: dialog content first, then the visitor's answer. */
+async function runConfirmed(reg, name, args, answer) {
+  const entry = reg.catalog({ base: BASE, network: NETWORK }).find((e) => e.name === name);
+  const plan = reg.prepare({ kind: "action", action: entry.ref, arguments: args });
+  let shown = null;
+  try {
+    const receipts = await reg.execute(plan, async (items) => {
+      shown = await AssistantMount.dialogContent({ ...items[0], origin: BASE });
+      // site.js review() throws the site's reason; the runtime reports it to the agent.
+      if (shown.refusal) throw new Error(shown.refusal);
+      return answer;
+    }, `test-${name}`);
+    return { receipt: receipts?.[0], shown };
+  } catch (error) {
+    return { receipt: null, shown, error };
+  }
+}
+
+test("pay_bill: the dialog shows the site's review, and declining pays nothing", async () => {
+  App.page.signOut();
+  assert.equal((await App.page.signIn("james.carter", "demo-james")).ok, true);
+  const before = App.page.customer;
+  const reg = await registry();
+  const pastDue = before.pastDueCents / 100;
+  const { receipt, shown } = await runConfirmed(reg, "pay_bill", { amount: pastDue }, false);
+  assert.equal(shown.title, "Make this payment?");
+  assert.equal(shown.details.Amount, before.pastDue);
+  assert.equal(shown.details.From, "Bank account ••7310");
+  assert.match(shown.details.Disconnection, /Cancelled/);
+  assert.notEqual(receipt?.status, "succeeded");
+  await App.page.refreshAccount();
+  assert.equal(App.page.customer.balance, before.balance, "declining changes nothing");
+});
+
+test("pay_bill: confirming pays, cancels the disconnection and counts the impact", async () => {
+  const before = App.page.customer;
+  const reg = await registry();
+  const { receipt } = await runConfirmed(reg, "pay_bill", { amount: before.pastDueCents / 100 }, true);
+  assert.equal(receipt.status, "succeeded");
+  assert.equal(receipt.result.ok, true);
+  assert.match(receipt.result.receipt.confirmation, /^PMT-\d{6}$/);
+  assert.equal(App.page.customer.pastDueCents, 0);
+  assert.equal(App.page.customer.disconnectNotice, null);
+  const totals = App.page.impact.totals();
+  assert.equal(totals.callsAvoided, 1);
+  assert.equal(totals.disconnects, 1);
+  assert.equal(totals.truckRolls, 2, "standard meter: field disconnect and reconnect avoided");
+  assert.ok(!JSON.stringify(receipt.result).includes("token"), "no tokens reach the agent");
+});
+
+test("set_program: budget billing becomes available once past due is paid", async () => {
+  const reg = await registry();
+  const { receipt, shown } = await runConfirmed(reg, "set_program", { program: "budget_billing", enroll: true }, true);
+  assert.equal(shown.details.Program, "Budget billing");
+  assert.match(shown.details["Terms 1"], /Monthly budget amount: \$\d+\.00/);
+  assert.equal(receipt.status, "succeeded");
+  assert.equal(App.page.customer.programs.budgetBilling, true);
+});
+
+test("set_program: refused budget billing opens no dialog and explains why", async () => {
+  App.page.signOut();
+  assert.equal((await App.page.signIn("james.carter", "demo-james")).ok, true);
+  const reg = await registry();
+  const { receipt, shown, error } = await runConfirmed(reg, "set_program", { program: "budget_billing", enroll: true }, true);
+  assert.match(shown.refusal, /past-due balance/);
+  assert.match(error.message, /past-due balance/);
+  assert.notEqual(receipt?.status, "succeeded");
+  assert.equal(App.page.customer.programs.budgetBilling, false);
+});
+
+test("an irreversible action without a review is refused", async () => {
+  App.page.cancelPending();
+  const result = await App.page.payBill(1000);
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /Review the payment first/);
 });

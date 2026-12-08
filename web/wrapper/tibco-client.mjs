@@ -17,10 +17,11 @@ const DEFAULT_TIMEOUT_MS = 8000;
  * @param {object} [options.body] JSON body for POST requests.
  * @param {number} [options.timeoutMs] Time limit in milliseconds.
  * @param {typeof fetch} [options.fetchImpl] Fetch to use (tests pass a fake).
+ * @param {Record<string, string>} [options.headers] Extra headers, such as the demo ledger.
  * @returns {Promise<{ok: true, body: any, latencyMs: number} | {ok: false, error: {kind: string, code?: string, message: string}, latencyMs: number}>}
  */
 export async function callTibco(env, path, options = {}) {
-  const { method = "GET", body, timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = fetch } = options;
+  const { method = "GET", body, timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = fetch, headers: extraHeaders = {} } = options;
   const started = Date.now();
   const elapsed = () => Date.now() - started;
 
@@ -36,6 +37,7 @@ export async function callTibco(env, path, options = {}) {
     response = await fetchImpl(baseUrl + path, {
       method,
       headers: {
+        ...extraHeaders,
         "X-Service-Key": env.TIBCO_SERVICE_KEY,
         ...(body ? { "Content-Type": "application/json" } : {}),
       },

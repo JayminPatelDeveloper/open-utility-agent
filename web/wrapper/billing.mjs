@@ -9,6 +9,7 @@ import { money } from "./masking.mjs";
 import { requireSession } from "./session.mjs";
 import { tibcoFailure } from "./http.mjs";
 import { budgetBillingEligibility } from "./programs.mjs";
+import { withLedger } from "./ledger.mjs";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -177,6 +178,7 @@ function billView(bill) {
     avgDailyKwh: Number((bill.kwh / bill.days).toFixed(1)),
     amount: money(bill.totalCents),
     amountCents: bill.totalCents,
+    amountDue: money(bill.amountDueCents ?? 0),
     status: { OPEN: "Due", PAID: "Paid", PAST_DUE: "Past due" }[bill.status] ?? bill.status,
   };
 }
@@ -188,12 +190,12 @@ function billView(bill) {
 export async function getMyBills(env, token, options = {}) {
   const check = requireSession(env, token);
   if (!check.ok) return { status: check.status, body: check.body };
-  const result = await callTibco(env, `/esb/cis/accounts/${encodeURIComponent(check.session.accountNumber)}/bills`, options);
+  const result = await callTibco(env, `/esb/cis/accounts/${encodeURIComponent(check.session.accountNumber)}/bills`, withLedger(check.session, options));
   if (!result.ok) return tibcoFailure(result.error);
 
   const { bills, tariff, programs } = result.body;
   const latest = bills[bills.length - 1];
-  const pastDueCents = bills.filter((b) => b.status === "PAST_DUE").reduce((s, b) => s + b.totalCents, 0);
+  const pastDueCents = result.body.pastDueCents ?? 0;
   return {
     status: 200,
     body: {

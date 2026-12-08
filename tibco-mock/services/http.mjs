@@ -22,3 +22,24 @@ export async function readJson(req) {
     return {};
   }
 }
+
+const MAX_LEDGER_ENTRIES = 100;
+
+/**
+ * Reads the visitor's demo ledger from the X-Demo-Ledger header (base64url JSON array)
+ * that the wrapper sends. Anything malformed is ignored rather than trusted.
+ * @returns {object[]}
+ */
+export function readLedger(req) {
+  const raw = req.headers.get("x-demo-ledger");
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+    if (!Array.isArray(parsed)) return [];
+    return parsed.slice(0, MAX_LEDGER_ENTRIES).filter((e) =>
+      (e?.t === "PAY" && Number.isInteger(e.c) && e.c > 0 && typeof e.k === "string") ||
+      (e?.t === "PRG" && typeof e.p === "string" && typeof e.e === "boolean" && typeof e.k === "string"));
+  } catch {
+    return [];
+  }
+}
