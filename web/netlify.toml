@@ -1,0 +1,9 @@
+# Netlify site #1: SWVP Web + API wrapper (set "Base directory" to web in the Netlify UI).
+[build]
+  publish = "site"
+  functions = "netlify/functions"
+  # Build only when files in this site's folder changed (saves Netlify credits).
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- ."
+
+[functions]
+  node_bundler = "esbuild"

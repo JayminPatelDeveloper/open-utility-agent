@@ -1,0 +1,9 @@
+# Netlify site #2: Mock TIBCO (set "Base directory" to tibco-mock in the Netlify UI).
+[build]
+  publish = "public"
+  functions = "netlify/functions"
+  # Build only when files in this site's folder changed (saves Netlify credits).
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- ."
+
+[functions]
+  node_bundler = "esbuild"

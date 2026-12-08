@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "southwest_valley_power",
+      "front_man": "swvp_service_desk",
+      "aliases": [
+        "southwest_valley_power",
+        "swvp_service_desk"
+      ],
+      "url": "southwest_valley_power"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

@@ -1,0 +1,149 @@
+// The assistant's network, manifest and site actions, driven through the real Cognizant
+// runtime with a scripted model (no LLM provider is called). The page object talks to a
+// real local wrapper and mock TIBCO started by scripts/dev.mjs.
+
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { ActionRegistry } from "../web/site/runtime/actions.js";
+import { AgentNetwork } from "../web/site/runtime/kernel.js";
+import { runAgent } from "../web/site/runtime/runner.js";
+import { TraceBus } from "../web/site/runtime/trace.js";
+import { ScriptedModel } from "./support/scripted_model.mjs";
+import { startDev } from "../scripts/dev.mjs";
+import { ApiClient } from "../web/site/js/api-client.js";
+import { App } from "../web/site/js/app.js";
+import { registerActions } from "../web/site/site-actions.js";
+import { AssistantMount } from "../web/site/site.js";
+
+const NETWORK = "southwest_valley_power";
+const BASE = "http://localhost:8888";
+const CALL_BUDGET = 16000;
+const SITE = new URL("../web/site/", import.meta.url);
+
+let dev;
+before(async () => {
+  dev = await startDev({ webPort: 28888, tibcoPort: 28889, quiet: true });
+  ApiClient.base = dev.webOrigin;
+});
+after(() => dev.close());
+
+async function load() {
+  const config = JSON.parse(await readFile(new URL(`${NETWORK}.network.json`, SITE), "utf8"));
+  const manifest = JSON.parse(await readFile(new URL("agent-manifest.json", SITE), "utf8"));
+  return { config, manifest, network: new AgentNetwork(config, NETWORK) };
+}
+
+async function registry() {
+  const r = new ActionRegistry();
+  await registerActions({ register: r.register.bind(r, { base: BASE, network: NETWORK }) });
+  return r;
+}
+
+function context(loaded, reg, model) {
+  return {
+    network: loaded.network,
+    manifest: loaded.manifest,
+    actions: reg,
+    baseOrigin: BASE,
+    displayOrigin: new URL(BASE).host,
+    trace: new TraceBus(),
+    isTop: true,
+    frontMan: loaded.network.findFrontMan(),
+    history: [],
+    llm: model,
+    confirmWebsiteActions: async () => true,
+  };
+}
+
+async function runAction(reg, name, args = {}) {
+  const entry = reg.catalog({ base: BASE, network: NETWORK }).find((e) => e.name === name);
+  const plan = reg.prepare({ kind: "action", action: entry.ref, arguments: args });
+  const receipts = await reg.execute(plan, async () => true, `test-${name}`);
+  return receipts[0].result;
+}
+
+test("the manifest lists exactly the registered actions", async () => {
+  const { manifest } = await load();
+  const reg = await registry();
+  const names = reg.catalog({ base: BASE, network: NETWORK }).map((e) => e.name).sort();
+  assert.deepEqual(names, [...manifest.actions.agentTools].sort());
+  assert.equal(manifest.networks[0].front_man, "swvp_service_desk");
+});
+
+test("signed out: the state says so and offers the sign-in form", async () => {
+  App.page.signOut();
+  const reg = await registry();
+  const state = await runAction(reg, "get_portal_state");
+  assert.equal(state.signedIn, false);
+  assert.equal(state.customer, null);
+  assert.match(state.signIn, /Never ask for a username or password/);
+  assert.ok(state.comingSoon.some((s) => /paying a bill/.test(s)));
+});
+
+test("the front agent reads state through the runtime, within the call budget", async (t) => {
+  const loaded = await load();
+  const reg = await registry();
+  const model = new ScriptedModel([{ tool: "website_get_portal_state", arguments: {} }, { text: "You are not signed in yet." }]);
+  const ctx = context(loaded, reg, model);
+  const result = await runAgent(ctx, ctx.frontMan, "What do I owe?", null, []);
+  assert.ok(model.toolNames(0).includes("website_get_portal_state"));
+  assert.ok(model.toolNames(0).includes("website_open_sign_in"));
+  assert.equal(model.toolResults(1)[0].status, "succeeded");
+  assert.match(result.text, /not signed in/);
+  const sent = model.calls[0];
+  const size = sent.messages[0].content.length + JSON.stringify(sent.tools).length;
+  t.diagnostic(`Each model call sends ${size} characters of prompt and tool definitions.`);
+  assert.ok(size <= CALL_BUDGET, `Each model call sends ${size} characters, more than ${CALL_BUDGET}.`);
+});
+
+test("open_sign_in opens the page's form and never signs in", async () => {
+  App.page.signOut();
+  const reg = await registry();
+  const result = await runAction(reg, "open_sign_in");
+  assert.equal(result.ok, true);
+  assert.equal(App.page.signInOpen, true);
+  assert.equal(App.page.customer, null);
+  App.page.closeSignIn();
+});
+
+test("go_to_section shows a section; the page refuses an unknown one", async () => {
+  const reg = await registry();
+  const result = await runAction(reg, "go_to_section", { section: "impact" });
+  assert.deepEqual(result, { ok: true, currentSection: "impact" });
+  assert.equal(App.page.section, "impact");
+  const refused = App.page.goTo("outages");
+  assert.equal(refused.ok, false);
+  assert.equal(App.page.section, "impact", "a refused call changes nothing");
+});
+
+test("signed in: the agent gets a masked summary only", async () => {
+  const signedIn = await App.page.signIn("maria.lopez", "demo-maria");
+  assert.equal(signedIn.ok, true);
+  const reg = await registry();
+  const state = await runAction(reg, "get_portal_state");
+  assert.equal(state.signedIn, true);
+  assert.equal(state.customer.name, "Maria L.");
+  assert.equal(state.customer.account, "••2177");
+  assert.equal(state.customer.balance, "$189.42");
+  const text = JSON.stringify(state);
+  for (const secret of ["4421002177", "7731004421", "maria.lopez@example.com", "555-0101", "SM-88213440", "Lopez", "token"]) {
+    assert.ok(!text.includes(secret), `agent state must not contain ${secret}`);
+  }
+  const again = await runAction(reg, "open_sign_in");
+  assert.equal(again.ok, false);
+  assert.match(again.reason, /already signed in/);
+});
+
+test("a wrong password is refused on the page with a plain message", async () => {
+  App.page.signOut();
+  const result = await App.page.signIn("maria.lopez", "wrong");
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "invalid_credentials");
+  assert.equal(App.page.customer, null);
+});
+
+test("site.js has a greeting and no confirmation dialogs yet", () => {
+  assert.ok(AssistantMount.GREETING.length > 20);
+  assert.deepEqual(Object.keys(AssistantMount.DIALOGS), []);
+});

@@ -1,0 +1,80 @@
+{
+  "brand": "Southwest Valley Power Assistant",
+  "networks": [
+    {
+      "name": "southwest_valley_power",
+      "front_man": "swvp_service_desk",
+      "hocon": "./southwest_valley_power.network.json",
+      "description": "Help with your Southwest Valley Power account and this site (a fictional demo utility).",
+      "tags": [
+        "agentified-website",
+        "electric-utility",
+        "customer-service"
+      ],
+      "sample_queries": [
+        "What do I owe and when is it due?",
+        "Show me the Impact page.",
+        "I want to sign in.",
+        "Can I pay my bill here?",
+        "Is my service going to be disconnected?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local agents and page-local actions only."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "southwest_valley_power",
+    "front_man": "swvp_service_desk",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#0b4f5c"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "southwest_valley_power",
+        "front_man": "swvp_service_desk",
+        "aliases": [
+          "southwest_valley_power",
+          "swvp_service_desk"
+        ],
+        "url": "southwest_valley_power"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_portal_state",
+      "go_to_section",
+      "open_sign_in"
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "open-utility-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Southwest Valley Power: a fictional electric utility built as an open agentic website (Open Agentic Web Challenge).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "build:agent": "node ../agentic-web/skills/agentify-website/scripts/build_network.mjs web/site/southwest_valley_power.hocon --manifest web/site/agent-manifest.json",
+    "check:agent": "node ../agentic-web/skills/agentify-website/scripts/build_network.mjs web/site/southwest_valley_power.hocon --manifest web/site/agent-manifest.json --check"
+  }
+}

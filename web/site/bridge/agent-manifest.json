@@ -1,0 +1,10 @@
+{
+  "networks": [
+    {
+      "name": "southwest_valley_power"
+    }
+  ],
+  "actions": {
+    "version": 1
+  }
+}

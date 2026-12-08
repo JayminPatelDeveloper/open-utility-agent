@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Southwest Valley Power · Customer portal (fictional demo)</title>
+  <meta name="description" content="Southwest Valley Power is a fictional electric utility used to demonstrate an open agentic website. All data is synthetic.">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/ui.js"></script>
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <a class="brand" href="#/home" aria-label="Southwest Valley Power home">
+        <svg class="logo" viewBox="0 0 48 48" aria-hidden="true">
+          <circle cx="24" cy="20" r="9" fill="#f2a531"/>
+          <path d="M2 40 L16 26 L24 33 L32 24 L46 40 Z" fill="#0b4f5c"/>
+          <path d="M22 13 L19 22 H24 L21 29 L29 18 H24 L27 13 Z" fill="#ffffff"/>
+        </svg>
+        <span><strong>Southwest Valley Power</strong><small>Fictional utility · demo</small></span>
+      </a>
+      <nav class="main-nav" aria-label="Main">
+        <a href="#/home" data-nav="home">Home</a>
+        <a href="#/account" data-nav="account">My account</a>
+        <a href="#/impact" data-nav="impact">Impact</a>
+        <span class="soon" title="Coming in the next build piece">Outages</span>
+        <span class="soon" title="Coming in the next build piece">Pay</span>
+        <span class="soon" title="Coming in the next build piece">Start / stop</span>
+      </nav>
+      <div class="auth">
+        <div id="auth-signed-out">
+          <button id="signin-toggle" type="button" aria-expanded="false" aria-controls="signin-panel">Sign in</button>
+        </div>
+        <div id="auth-signed-in" hidden>
+          <span id="auth-who" class="who"></span>
+          <button id="signout" type="button" class="link-button">Sign out</button>
+        </div>
+      </div>
+    </div>
+    <div id="signin-panel" class="signin-panel" hidden>
+      <div class="wrap">
+        <form id="signin-form" class="signin-form" novalidate>
+          <h2>Sign in to My Account</h2>
+          <label for="signin-username">Username</label>
+          <input id="signin-username" name="username" autocomplete="username" maxlength="80" required>
+          <label for="signin-password">Password</label>
+          <input id="signin-password" name="password" type="password" autocomplete="current-password" maxlength="200" required>
+          <p id="signin-error" class="error" role="alert"></p>
+          <div class="row">
+            <button id="signin-submit" type="submit" class="primary">Sign in</button>
+            <span class="muted small">Forgot password? (not available in this demo)</span>
+          </div>
+          <hr>
+          <label for="signin-demo">Demo: use a demo customer</label>
+          <select id="signin-demo">
+            <option value="">Choose a demo customer…</option>
+            <option value="maria.lopez">Maria L. · smart meter, high winter bill</option>
+            <option value="james.carter">James C. · standard meter, past-due balance</option>
+            <option value="priya.shah">Priya S. · smart meter, moving soon</option>
+          </select>
+          <p class="muted small">Picking a demo customer fills in the form. Demo customers are fictional.</p>
+          <button id="signin-close" type="button" class="link-button">Close</button>
+        </form>
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap layout">
+    <main id="content" tabindex="-1">
+      <section id="view-home" aria-labelledby="home-title">
+        <div class="hero">
+          <h1 id="home-title">Power your day. Manage your service in one place.</h1>
+          <p>See your account, and soon pay bills, check outages and start or stop service, on the page or with our assistant.</p>
+        </div>
+        <div class="tiles">
+          <a class="tile" href="#/account"><strong>My account</strong><span>Balance, due date, meter and programs</span></a>
+          <a class="tile" href="#/impact"><strong>Impact</strong><span>Calls and truck rolls self-service avoids</span></a>
+          <div class="tile tile-soon"><strong>Coming next</strong><span>Outages, bills, payments, programs, start / stop</span></div>
+        </div>
+        <section class="card" aria-labelledby="status-title">
+          <div class="card-head">
+            <h2 id="status-title">System check</h2>
+            <button id="status-refresh" type="button">Check again</button>
+          </div>
+          <p class="muted">This page calls the SWVP API wrapper, which calls the mock TIBCO layer.</p>
+          <ol class="tiers" id="tiers">
+            <li data-tier="web"><span class="dot"></span><span class="name">Web site</span><span class="state" id="state-web">checking…</span></li>
+            <li data-tier="wrapper"><span class="dot"></span><span class="name">API wrapper</span><span class="state" id="state-wrapper">checking…</span></li>
+            <li data-tier="tibco"><span class="dot"></span><span class="name">TIBCO layer (mock)</span><span class="state" id="state-tibco">checking…</span></li>
+          </ol>
+          <p class="muted small" id="status-detail"></p>
+        </section>
+      </section>
+
+      <section id="view-account" aria-labelledby="account-title" hidden>
+        <h1 id="account-title">My account</h1>
+        <div id="account-signed-out" class="card">
+          <p>Sign in to see your balance, due date, meter and programs.</p>
+          <button id="account-signin" type="button" class="primary">Sign in</button>
+        </div>
+        <div id="account-details" hidden>
+          <div id="acct-disconnect" class="alert" role="status" hidden></div>
+          <div class="grid2">
+            <section class="card" aria-labelledby="acct-balance-title">
+              <h2 id="acct-balance-title">Amount due</h2>
+              <p class="big" id="acct-balance"></p>
+              <dl class="facts">
+                <dt>Due date</dt><dd id="acct-due"></dd>
+                <dt>Past due</dt><dd id="acct-pastdue"></dd>
+                <dt>Last payment</dt><dd id="acct-lastpay"></dd>
+                <dt>Pays from</dt><dd id="acct-method"></dd>
+              </dl>
+            </section>
+            <section class="card" aria-labelledby="acct-service-title">
+              <h2 id="acct-service-title">Service</h2>
+              <dl class="facts">
+                <dt>Name</dt><dd id="acct-name"></dd>
+                <dt>Account</dt><dd id="acct-number"></dd>
+                <dt>Service address</dt><dd id="acct-address"></dd>
+                <dt>Meter</dt><dd id="acct-meter"></dd>
+                <dt>Rate plan</dt><dd id="acct-rate"></dd>
+              </dl>
+            </section>
+          </div>
+          <section class="card" aria-labelledby="acct-programs-title">
+            <div class="card-head">
+              <h2 id="acct-programs-title">Programs</h2>
+              <button id="account-refresh" type="button">Refresh</button>
+            </div>
+            <ul class="programs" id="acct-programs"></ul>
+            <p class="muted small">Paying, enrolling and bill details arrive in the next build piece.</p>
+          </section>
+        </div>
+      </section>
+
+      <section id="view-impact" aria-labelledby="impact-title" hidden>
+        <h1 id="impact-title">Impact of self-service</h1>
+        <p class="muted">Each task a customer finishes here, on the page or with the assistant, is a call or a field visit the utility does not have to handle. Figures use the illustrative assumptions below.</p>
+        <section class="card" aria-labelledby="imp-session-title">
+          <h2 id="imp-session-title">This session</h2>
+          <div class="stats">
+            <div><span class="stat" id="imp-calls">0</span><span class="label">calls avoided</span></div>
+            <div><span class="stat" id="imp-hours">0</span><span class="label">agent minutes saved</span></div>
+            <div><span class="stat" id="imp-trucks">0</span><span class="label">truck rolls avoided</span></div>
+            <div><span class="stat" id="imp-paper">0</span><span class="label">paper bills avoided / yr</span></div>
+            <div><span class="stat" id="imp-disconnects">0</span><span class="label">disconnections avoided</span></div>
+            <div><span class="stat" id="imp-dollars">$0</span><span class="label">estimated savings</span></div>
+          </div>
+          <ul class="events" id="imp-events"></ul>
+        </section>
+        <div class="grid2">
+          <section class="card" aria-labelledby="imp-proj-title">
+            <h2 id="imp-proj-title">Yearly projection</h2>
+            <dl class="facts">
+              <dt>Contacts handled by self-service</dt><dd id="proj-contacts"></dd>
+              <dt>Average handle time</dt><dd id="proj-avg"></dd>
+              <dt>Agent hours saved</dt><dd id="proj-hours"></dd>
+              <dt>Contact-center savings</dt><dd id="proj-dollars"></dd>
+            </dl>
+          </section>
+          <section class="card" aria-labelledby="imp-assume-title">
+            <h2 id="imp-assume-title">Assumptions (illustrative)</h2>
+            <form id="imp-form" class="assumptions">
+              <label>Cost per agent minute ($) <input name="costPerAgentMinute" type="number" min="0" step="0.05"></label>
+              <label>Truck roll cost ($) <input name="truckRollCost" type="number" min="0" step="5"></label>
+              <label>Paper bill cost ($) <input name="paperBillCost" type="number" min="0" step="0.05"></label>
+              <label>Customer contacts per year <input name="annualContacts" type="number" min="0" step="1000"></label>
+              <label>Self-service share (0–1) <input name="selfServiceShare" type="number" min="0" max="1" step="0.01"></label>
+            </form>
+            <button id="imp-reset" type="button" class="link-button">Reset to defaults</button>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <aside class="assistant-col" aria-label="Assistant">
+      <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+        <h2 id="assistant-heading">Ask Southwest Valley Power</h2>
+        <p>Ask about your account, find your way around the site, or get help signing in.</p>
+        <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
+        <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+        <div id="agent-app">
+          <div data-ns-slot="header"></div>
+          <div class="assistant-panels">
+            <div data-ns-slot="chat"></div>
+            <div data-ns-slot="agents"></div>
+          </div>
+          <div data-ns-slot="settings"></div>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p><strong>Southwest Valley Power is a fictional utility for demonstration.</strong>
+         Every customer, address, bill and outage on this site is synthetic. Do not enter real personal information.</p>
+      <p class="small">Built for the Open Agentic Web Challenge with the Cognizant AI Lab agentic-web runtime.</p>
+    </div>
+  </footer>
+</body>
+</html>

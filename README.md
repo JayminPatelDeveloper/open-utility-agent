@@ -1,0 +1,163 @@
+# Southwest Valley Power — an open agentic utility website
+
+**Southwest Valley Power (SWVP) is a fictional electric utility.** Every customer, address, bill,
+meter and outage in this project is synthetic. This project is an entry for the
+[Open Agentic Web Challenge](https://cognizant-agenticweb.devpost.com/) and is built on the
+[Cognizant AI Lab agentic-web runtime](https://github.com/cognizant-ai-labs/agentic-web).
+
+Customers can self-serve on the page or with an AI assistant that runs in their browser:
+explain a bill, pay, enroll in programs, set up a payment arrangement, start/stop/transfer
+service, and check or report outages. An Impact panel counts the calls and truck rolls avoided.
+
+## Architecture
+
+```
+Browser ──► SWVP Web (static) ──/api/*──► API wrapper ──HTTPS + service key──► Mock TIBCO
+            web/site                       web/wrapper                          tibco-mock/
+            Netlify site #1                (Netlify Functions, site #1)         Netlify site #2
+```
+
+| Tier | Folder | Role |
+|---|---|---|
+| SWVP Web | `web/site/` | Pages, and later the agent files and browser runtime |
+| API wrapper | `web/wrapper/` + `web/netlify/functions/` | Session, masking personal data, quote → commit, refusals, impact. Plain Node modules; the Netlify functions are thin handlers |
+| Mock TIBCO | `tibco-mock/` | Stands in for a utility's ESB (CIS, OMS, MDMS, GIS). Answers only callers with the service key |
+
+The browser never calls TIBCO. For a real utility, only `TIBCO_BASE_URL` and `TIBCO_SERVICE_KEY` change.
+
+## Run it on your laptop (Windows, Git Bash)
+
+Needs Node.js 22 or newer. No `npm install` is needed yet.
+
+```bash
+cd ~/hackathon/open-utility-agent
+node scripts/dev.mjs
+```
+
+Open http://127.0.0.1:8888/. The **System check** card should show all three tiers **Up**.
+Stop with **Ctrl+C**.
+
+### Try it
+- **Sign in** (top right) → **Demo: use a demo customer** → pick one → **Sign in**.
+  The demo customers are fictional:
+
+  | Username | Password | Story |
+  |---|---|---|
+  | `maria.lopez` | `demo-maria` | Smart meter, high winter bill |
+  | `james.carter` | `demo-james` | Standard meter, past-due balance, disconnection scheduled |
+  | `priya.shah` | `demo-priya` | Smart meter, AutoPay and paperless, moving soon |
+- **Assistant** (right column): open **⚙ AI model settings**, paste your Otari key, set
+  **Model** to `openai/gpt-oss-120b` under Advanced settings if it is not already, then
+  **Save and start**. Try: "What do I owe and when is it due?", "I want to sign in",
+  "Show me the Impact page", "Can I pay my bill here?".
+  On `127.0.0.1` the runtime keeps the key in a cookie other local sites can read, so use a
+  key with a low spending limit and select **Delete setup** when you are done.
+
+Run the tests (in a second Git Bash window, from the same folder):
+
+```bash
+npm test
+```
+
+After changing the agent (`web/site/southwest_valley_power.hocon` or
+`web/site/agent-manifest.json`), rebuild the generated agent files. This uses the
+`agentic-web` repo cloned next to this folder (`~/hackathon/agentic-web`):
+
+```bash
+npm run build:agent    # writes the network JSON, agent-mcp.json, .well-known/ and bridge/
+npm run check:agent    # validates without changing anything
+```
+
+Never edit the generated files or `web/site/runtime/` by hand.
+
+## Put it on GitHub (one time)
+
+1. Sign in at https://github.com (create a free account if needed).
+2. Click **+ → New repository**. Name: `open-utility-agent`. Visibility: **Public**.
+   Leave "Add a README", ".gitignore" and "license" **unchecked** (this folder has them).
+3. In Git Bash:
+
+```bash
+cd ~/hackathon/open-utility-agent
+git config --global user.name "Your Name"        # once per laptop
+git config --global user.email "you@example.com" # once per laptop; use your GitHub email
+git init -b main
+git add .
+git commit -m "Piece 1: project skeleton, API wrapper and mock TIBCO"
+git remote add origin https://github.com/<your-github-username>/open-utility-agent.git
+git push -u origin main
+```
+
+The first push opens a browser window to sign in to GitHub. Approve it.
+
+## Deploy to Netlify (one time, two sites from the same repo)
+
+Generate a service key and keep it handy (it goes into both sites):
+
+```bash
+node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
+```
+
+### Site #2 first: Mock TIBCO
+1. Sign in at https://app.netlify.com with **GitHub**.
+2. **Add new project → Import an existing project → GitHub →** pick `open-utility-agent`.
+3. **Base directory:** `tibco-mock`. Leave the other build fields as they are (they come from `tibco-mock/netlify.toml`).
+4. Expand **Environment variables** (or add them after under **Project configuration → Environment variables**):
+   `TIBCO_SERVICE_KEY` = the key you generated.
+5. **Deploy.** Then rename it under **Project configuration → Change project name**, for example `swvp-tibco-mock`.
+6. Check: open `https://swvp-tibco-mock.netlify.app/esb/ping`. You should see a JSON **401** error.
+   That is correct: only the wrapper, with the key, may call it.
+
+### Site #1: SWVP Web + API wrapper
+1. **Add new project → Import an existing project → GitHub →** `open-utility-agent` again.
+2. **Base directory:** `web`.
+3. Environment variables:
+   - `TIBCO_BASE_URL` = `https://swvp-tibco-mock.netlify.app` (your site #2 address, no trailing slash)
+   - `TIBCO_SERVICE_KEY` = the same key
+   - `SESSION_SECRET` = a **different** random value (run the key command again). It signs sign-in sessions.
+4. **Deploy**, then rename it, for example `southwest-valley-power`.
+5. Open `https://southwest-valley-power.netlify.app/`. The **System check** should show all three tiers **Up**.
+
+If you add or change an environment variable after a deploy, go to **Deploys → Trigger deploy → Deploy site**
+so the functions pick it up.
+
+## Keep Netlify credits low
+
+The free plan has 300 credits a month, and each production deploy costs about 15.
+- Each site's `netlify.toml` skips the build when nothing in its folder changed, so a change to
+  `web/` does not rebuild the mock TIBCO. If a site's very first deploy is skipped, use
+  **Deploys → Trigger deploy → Deploy site**.
+- Work and test locally with `node scripts/dev.mjs` and `npm test`; push to `main` once a piece is finished.
+- Plan: free plan while building, then the Personal plan for January so the site cannot be paused during judging.
+
+## Repository layout
+
+```
+open-utility-agent/
+├─ web/                      Netlify site #1 (base directory: web)
+│  ├─ site/                  published folder
+│  │  ├─ index.html, styles.css, _headers
+│  │  ├─ js/                 app.js (page object), ui.js, api-client.js, impact-model.js, status.js
+│  │  ├─ site-actions.js     website_* actions for the agent (thin wrappers over App.page)
+│  │  ├─ site.js             mounts the assistant, greeting, confirmation dialogs
+│  │  ├─ southwest_valley_power.hocon   agent network source
+│  │  ├─ agent-manifest.json, links.json
+│  │  ├─ southwest_valley_power.network.json, agent-mcp.json, .well-known/, bridge/  (generated)
+│  │  └─ runtime/            Cognizant agentic-web runtime (copied unchanged)
+│  ├─ wrapper/               portable API wrapper: tibco-client, session, masking, auth, account, health
+│  ├─ netlify/functions/     thin handlers → wrapper (/api/health, /api/auth/login, /api/account/summary)
+│  └─ netlify.toml
+├─ tibco-mock/               Netlify site #2 (base directory: tibco-mock)
+│  ├─ data/                  synthetic customers
+│  ├─ services/              mock ESB operations (ping, CIS) + service-key check
+│  ├─ netlify/functions/     thin handlers (/esb/ping, /esb/cis/authenticate, /esb/cis/accounts/:n/summary)
+│  ├─ public/                info page
+│  └─ netlify.toml
+├─ scripts/dev.mjs           local server for both tiers (no installs)
+├─ tests/                    node --test suites
+└─ LICENSE                   Apache-2.0
+```
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
