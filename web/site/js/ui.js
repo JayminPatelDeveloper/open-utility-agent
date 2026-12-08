@@ -179,8 +179,12 @@ function renderAccount(c) {
   const alert = $("acct-disconnect");
   alert.hidden = !c.disconnectNotice;
   alert.textContent = c.disconnectNotice
-    ? `Past-due balance of ${c.pastDue}. Service is scheduled for disconnection on ${formatDate(c.disconnectNotice.scheduledDate)} unless it is paid or a payment arrangement is made.`
+    ? `Past-due balance of ${c.pastDue}. Service is scheduled for disconnection on ${formatDate(c.disconnectNotice.scheduledDate)} unless it is paid or a payment arrangement is made on the Pay page.`
     : "";
+  const arr = c.paymentArrangement;
+  $("acct-arr-label").hidden = !arr;
+  $("acct-arr").hidden = !arr;
+  $("acct-arr").textContent = arr ? `${arr.status}: ${arr.remaining} left over ${arr.months} months` : "";
 
   renderPrograms(App.page);
 }
@@ -249,11 +253,14 @@ function renderPay(page) {
 
   const pending = page.pending?.kind === "payment" ? page.pending : null;
   const receipt = page.lastReceipt?.kind === "payments" ? page.lastReceipt : null;
-  $("pay-form-card").hidden = Boolean(pending || receipt);
+  const busy = Boolean((page.pending && page.pending.kind !== "program") || (page.lastReceipt && page.lastReceipt.kind !== "programs"));
+  $("pay-form-card").hidden = busy;
+  renderArrangement(page, busy);
   $("pay-review").hidden = !pending;
   $("pay-receipt").hidden = !receipt;
 
   $("pay-full-amount").textContent = c.balance;
+  $("pay-full-note").textContent = c.paymentArrangement?.status === "Active" ? `(includes ${c.paymentArrangement.remaining} on your arrangement; paying it all pays the arrangement off)` : "";
   $("pay-pastdue-amount").textContent = c.pastDue;
   $("pay-pastdue-row").hidden = !(c.pastDueCents > 0 && c.pastDueCents < c.balanceCents);
   $("pay-method").textContent = c.paymentMethod;
@@ -363,6 +370,27 @@ function wire() {
     if (!r.ok) $("pay-error").textContent = r.reason;
   });
   $("pay-change").addEventListener("click", () => page.cancelPending());
+  $("arr-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const months = Number(document.querySelector('input[name="arr-months"]:checked')?.value);
+    $("arr-error").textContent = "";
+    if (!months) {
+      $("arr-error").textContent = "Choose how many months.";
+      return;
+    }
+    $("arr-review-btn").disabled = true;
+    const r = await page.quoteArrangement(months);
+    $("arr-review-btn").disabled = false;
+    if (!r.ok) $("arr-error").textContent = r.reason;
+  });
+  $("arr-confirm").addEventListener("click", async () => {
+    $("arr-confirm").disabled = true;
+    const r = await page.setUpArrangement(page.pending?.months);
+    $("arr-confirm").disabled = false;
+    if (!r.ok) $("arr-error").textContent = r.reason;
+  });
+  $("arr-change").addEventListener("click", () => page.cancelPending());
+  $("arr-done").addEventListener("click", () => page.clearReceipt());
   $("pay-done").addEventListener("click", () => page.clearReceipt());
   $("prog-confirm").addEventListener("click", async () => {
     const p = page.pending;
@@ -429,3 +457,90 @@ wire();
 App.page.section = sectionFromHash();
 await App.page.init();
 checkSystem();
+
+function scheduleRows(tbody, installments) {
+  tbody.replaceChildren(...installments.map((i) => {
+    const tr = document.createElement("tr");
+    const a = document.createElement("td");
+    a.textContent = `Added to the bill due ${i.addedToBillDue}`;
+    const b = document.createElement("td");
+    b.textContent = i.amount;
+    tr.append(a, b);
+    return tr;
+  }));
+}
+
+/** The payment arrangement offer, review, receipt and active plan on the Pay page. */
+function renderArrangement(page, busy) {
+  const c = page.customer;
+  const offer = c.arrangementOptions;
+  const active = c.paymentArrangement;
+  const pending = page.pending?.kind === "arrangement" ? page.pending : null;
+  const receipt = page.lastReceipt?.kind === "arrangements" ? page.lastReceipt : null;
+
+  $("arr-active").hidden = !active || busy;
+  if (active) {
+    facts($("arr-active-facts"), [
+      ["Status", active.status],
+      ["Confirmation", active.confirmation],
+      ["Down payment", active.downPayment],
+      ["Remaining", active.remaining],
+    ]);
+    scheduleRows($("arr-active-schedule"), active.installments);
+  }
+
+  const showOffer = Boolean(offer?.available) && !busy;
+  $("arr-card").hidden = !showOffer;
+  if (showOffer) {
+    $("arr-intro").textContent = `Pay ${offer.downPayment} today and spread the other ${offer.arranged} of your ${offer.pastDue} past-due balance over your next bills. A scheduled disconnection is cancelled while you keep the arrangement.`;
+    const chosen = document.querySelector('input[name="arr-months"]:checked')?.value ?? String(offer.choices[1]?.months ?? offer.choices[0].months);
+    const fieldset = $("arr-choices");
+    const legend = fieldset.querySelector("legend");
+    fieldset.replaceChildren(legend, ...offer.choices.map((x) => {
+      const label = document.createElement("label");
+      label.className = "choice";
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = "arr-months";
+      input.value = String(x.months);
+      input.checked = String(x.months) === chosen;
+      const span = document.createElement("span");
+      span.append(`${x.months} months `);
+      const strong = document.createElement("strong");
+      strong.textContent = `${x.perMonth} a month`;
+      span.append(strong);
+      if (x.lastMonth) span.append(` (last month ${x.lastMonth})`);
+      label.append(input, " ", span);
+      return label;
+    }));
+  }
+
+  $("arr-review").hidden = !pending;
+  if (pending) {
+    const q = pending.quote;
+    facts($("arr-review-facts"), [
+      ["Down payment today", `${q.downPayment} from ${q.from}`],
+      ["Spread over", `${q.months} months`],
+      ["Amount spread", q.arranged],
+      ["Current bill", `${q.currentBill.amount}, still due ${formatDate(q.currentBill.dueDate)}`],
+      ["Balance after down payment", q.balanceAfter],
+    ]);
+    scheduleRows($("arr-review-schedule"), q.installments);
+    $("arr-review-note").textContent = q.clearsDisconnectNotice ? "The scheduled disconnection is cancelled when you set this up." : "";
+    $("arr-review-terms").textContent = q.terms;
+    $("arr-confirm").textContent = `Pay ${q.downPayment} and set up arrangement`;
+  }
+
+  $("arr-receipt").hidden = !receipt;
+  if (receipt) {
+    facts($("arr-receipt-facts"), [
+      ["Confirmation", receipt.confirmation],
+      ["Down payment", receipt.downPayment],
+      ["Spread over", `${receipt.months} months`],
+      ["Balance now", c.balance],
+    ]);
+    $("arr-receipt-note").textContent = receipt.duplicate
+      ? receipt.note
+      : receipt.clearsDisconnectNotice ? "Your scheduled disconnection is cancelled. Each installment is added to your next bills." : "Each installment is added to your next bills.";
+  }
+}

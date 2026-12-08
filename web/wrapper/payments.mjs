@@ -1,4 +1,5 @@
-// SWVP API wrapper: pay a bill and change programs, with review (quote) then commit.
+// SWVP API wrapper: pay a bill, change programs and set up a payment arrangement, each
+// with review (quote) then commit.
 //
 // Quote: asks CIS what the request would do, with no side effects, and returns a signed
 // quote token plus customer-safe details for the review screen or confirmation dialog.
@@ -80,6 +81,23 @@ function programDetails(q) {
   };
 }
 
+/** Customer-safe review details for a payment arrangement quote. */
+function arrangementDetails(q) {
+  return {
+    months: q.months,
+    pastDue: money(q.pastDueCents),
+    downPayment: money(q.downPaymentCents),
+    downPaymentDate: q.downPaymentDate,
+    from: `Bank account ${maskTail(q.bankOnFile.accountNumber)}`,
+    arranged: money(q.arrangedCents),
+    installments: q.installments.map((i) => ({ addedToBillDue: readableDate(i.billDueDate), amount: money(i.amountCents) })),
+    currentBill: { amount: money(q.currentBill.amountCents), dueDate: q.currentBill.dueDate },
+    balanceAfter: money(q.balanceAfterCents),
+    clearsDisconnectNotice: Boolean(q.clearsDisconnectNotice),
+    terms: q.keepTerms,
+  };
+}
+
 /** POST /api/payments/quote { amountCents } */
 export async function quotePaymentRequest(env, token, input, options = {}) {
   const check = requireSession(env, token);
@@ -108,17 +126,40 @@ export async function quoteProgramRequest(env, token, input, options = {}) {
   return { status: 200, body: { ok: true, quote: { token: quote.token, expiresAt: quote.expiresAt, ...programDetails(res.body) } } };
 }
 
+/** POST /api/arrangements/quote { months } */
+export async function quoteArrangementRequest(env, token, input, options = {}) {
+  const check = requireSession(env, token);
+  if (!check.ok) return { status: check.status, body: check.body };
+  const months = Number(input?.months);
+  if (!Number.isInteger(months)) {
+    return { status: 400, body: { ok: false, reason: "invalid_input", field: "months", message: "Choose how many months to spread the past-due balance over." } };
+  }
+  const res = await callTibco(env, accountPath(check.session, "arrangements/quote"), withLedger(check.session, { ...options, method: "POST", body: { months } }));
+  if (!res.ok) return refusalOrFailure(res.error);
+  const quote = createQuote(check.session, "ARR", { months }, env);
+  return { status: 200, body: { ok: true, quote: { token: quote.token, expiresAt: quote.expiresAt, ...arrangementDetails(res.body) } } };
+}
+
 /** The receipt for a request that was already posted: from the stored ledger entry. */
 function receiptFromEntry(entry) {
   if (entry.t === "PAY") {
     return { confirmation: entry.id, amount: money(entry.c), amountCents: entry.c, postDate: entry.d, duplicate: true, note: "This payment was already made; it was not charged again." };
   }
+  if (entry.t === "ARR") {
+    return { confirmation: entry.id, months: entry.n, downPayment: money(entry.dp), arranged: money(entry.a), downPaymentDate: entry.d, duplicate: true, note: "This arrangement was already set up; the down payment was not taken again." };
+  }
   return { confirmation: entry.id, program: PROGRAM_NAMES[entry.p] ?? entry.p, change: entry.e ? "Turn on" : "Turn off", effectiveDate: entry.d, duplicate: true, note: "This change was already made." };
 }
 
+const OPERATIONS = {
+  PAY: { path: "payments", details: paymentDetails },
+  PRG: { path: "programs", details: programDetails },
+  ARR: { path: "arrangements", details: arrangementDetails },
+};
+
 /**
- * Commits a reviewed quote. Shared by payments and program changes.
- * @param {"PAY"|"PRG"} kind
+ * Commits a reviewed quote. Shared by payments, program changes and arrangements.
+ * @param {"PAY"|"PRG"|"ARR"} kind
  */
 async function commit(env, token, input, kind, options) {
   const check = requireSession(env, token);
@@ -128,7 +169,7 @@ async function commit(env, token, input, kind, options) {
   if (!quoteCheck.ok) return { status: quoteCheck.status, body: quoteCheck.body };
   const q = quoteCheck.quote;
 
-  const op = kind === "PAY" ? "payments" : "programs";
+  const op = OPERATIONS[kind].path;
   const body = { ...q.params, idempotencyKey: q.key };
   const res = await callTibco(env, accountPath(session, op), withLedger(session, { ...options, method: "POST", body }));
   if (!res.ok) return refusalOrFailure(res.error);
@@ -143,9 +184,7 @@ async function commit(env, token, input, kind, options) {
 
   const receipt = res.body.duplicate
     ? receiptFromEntry(entry)
-    : kind === "PAY"
-      ? { confirmation: entry.id, ...paymentDetails(res.body), duplicate: false }
-      : { confirmation: entry.id, ...programDetails(res.body), duplicate: false };
+    : { confirmation: entry.id, ...OPERATIONS[kind].details(res.body), duplicate: false };
   return {
     status: 200,
     body: {
@@ -166,4 +205,9 @@ export function commitPaymentRequest(env, token, input, options = {}) {
 /** POST /api/programs { quoteToken } */
 export function commitProgramRequest(env, token, input, options = {}) {
   return commit(env, token, input, "PRG", options);
+}
+
+/** POST /api/arrangements { quoteToken } */
+export function commitArrangementRequest(env, token, input, options = {}) {
+  return commit(env, token, input, "ARR", options);
 }

@@ -1,6 +1,6 @@
 // SWVP API wrapper: the visitor's demo ledger.
 //
-// Each payment or program change made in a session is a ledger entry kept in the signed
+// Each payment, program change or payment arrangement made in a session is a ledger entry kept in the signed
 // session token. The wrapper sends the ledger to the mock TIBCO on every call, and adds
 // the self-service impact of each entry (calls, truck rolls, paper bills, disconnections
 // avoided) when it records it. A real TIBCO would keep this itself; the ledger exists
@@ -41,6 +41,16 @@ export function impactOf(entry, result) {
       truckRolls: 0,
       paperBills: entry.p === "PAPERLESS" && entry.e ? 12 : 0,
       disconnects: 0,
+    };
+  }
+  if (entry.t === "ARR") {
+    const cleared = Boolean(result.clearsDisconnectNotice);
+    return {
+      task: "payment_arrangement",
+      label: `Payment arrangement, ${entry.n} months${cleared ? ", disconnection cancelled" : ""}`,
+      truckRolls: cleared && result.meterType === "LEGACY_AMR" ? 2 : 0,
+      paperBills: 0,
+      disconnects: cleared ? 1 : 0,
     };
   }
   return { task: "other", label: "Self-service task", truckRolls: 0, paperBills: 0, disconnects: 0 };

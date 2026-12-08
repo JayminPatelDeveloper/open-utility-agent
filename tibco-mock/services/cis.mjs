@@ -17,6 +17,19 @@ const MIN_PAYMENT_CENTS = 100;
 
 export const PROGRAMS = Object.freeze(["AUTOPAY", "PAPERLESS", "BUDGET_BILLING", "OUTAGE_ALERTS"]);
 
+/**
+ * Payment arrangement policy (fictional). A customer with a past-due balance pays a down
+ * payment today and the rest in equal installments added to the next bills. While the
+ * arrangement is kept, the past-due balance is no longer past due and a pending
+ * disconnection is cancelled.
+ */
+export const ARRANGEMENT_RULES = Object.freeze({
+  months: Object.freeze([2, 3, 4, 6]),
+  downPaymentShare: 0.2,          // of the past-due balance, rounded up to whole dollars
+  minPastDueCents: 2500,          // smaller balances are simply paid
+  billingCycleDays: 30,
+});
+
 /** Today's date at midnight UTC as YYYY-MM-DD, plus an offset in days. */
 function isoDate(offsetDays, now = new Date()) {
   const base = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
@@ -55,8 +68,11 @@ export function authenticateCustomer(input) {
 export function accountState(customer, ledger = [], now = new Date()) {
   const info = customer.account.billing;
   const bills = buildBills(customer.account.accountNumber, info, now).map((b) => ({ ...b, amountDueCents: b.status === "PAID" ? 0 : b.totalCents }));
-  const payments = ledger.filter((e) => e.t === "PAY");
-  let credit = payments.reduce((s, e) => s + e.c, 0);
+  // Money received: payments plus arrangement down payments, oldest bills first.
+  const received = ledger
+    .filter((e) => e.t === "PAY" || (e.t === "ARR" && e.dp > 0))
+    .map((e) => ({ cents: e.t === "PAY" ? e.c : e.dp, date: e.d }));
+  let credit = received.reduce((s, e) => s + e.cents, 0);
   for (const bill of bills) {
     if (bill.amountDueCents === 0 || credit <= 0) continue;
     const applied = Math.min(credit, bill.amountDueCents);
@@ -64,12 +80,31 @@ export function accountState(customer, ledger = [], now = new Date()) {
     credit -= applied;
     if (bill.amountDueCents === 0) bill.status = "PAID";
   }
+
+  // An arrangement moves whatever is still past due onto the installment plan.
+  const arrEntry = ledger.find((e) => e.t === "ARR");
+  let arrangement = null;
+  if (arrEntry) {
+    for (const bill of bills) if (bill.status === "PAST_DUE") bill.status = "ARRANGED";
+    const remainingCents = bills.filter((b) => b.status === "ARRANGED").reduce((s, b) => s + b.amountDueCents, 0);
+    arrangement = {
+      id: arrEntry.id,
+      startDate: arrEntry.d,
+      months: arrEntry.n,
+      downPaymentCents: arrEntry.dp,
+      arrangedCents: arrEntry.a,
+      remainingCents,
+      installments: installmentSchedule(arrEntry.a, arrEntry.n, bills[bills.length - 1].dueDate),
+      status: remainingCents > 0 ? "ACTIVE" : "PAID_OFF",
+    };
+  }
+
   const latest = bills[bills.length - 1];
   const previous = bills[bills.length - 2];
   const pastDueCents = bills.filter((b) => b.status === "PAST_DUE").reduce((s, b) => s + b.amountDueCents, 0);
   const currentBalanceCents = bills.reduce((s, b) => s + b.amountDueCents, 0);
 
-  const lastLedgerPayment = payments[payments.length - 1];
+  const lastReceived = received[received.length - 1];
   const programs = { ...customer.account.programs };
   for (const e of ledger) if (e.t === "PRG" && PROGRAMS.includes(e.p)) programs[e.p] = Boolean(e.e);
 
@@ -82,17 +117,58 @@ export function accountState(customer, ledger = [], now = new Date()) {
       dueDate: latest.dueDate,
       lastBillDate: latest.issueDate,
       lastBillId: latest.billId,
-      lastPaymentCents: lastLedgerPayment ? lastLedgerPayment.c : info.lastPayment === "PREVIOUS_BILL" ? previous.totalCents : info.lastPayment,
-      lastPaymentDate: lastLedgerPayment ? lastLedgerPayment.d : isoDate(-info.lastPaymentDaysAgo, now),
+      lastPaymentCents: lastReceived ? lastReceived.cents : info.lastPayment === "PREVIOUS_BILL" ? previous.totalCents : info.lastPayment,
+      lastPaymentDate: lastReceived ? lastReceived.date : isoDate(-info.lastPaymentDaysAgo, now),
     },
     collections: {
       disconnectNotice: baseNotice && pastDueCents > 0,
       disconnectDate: baseNotice && pastDueCents > 0 && customer.account.collections.disconnectInDays != null
         ? isoDate(customer.account.collections.disconnectInDays, now)
         : null,
-      noticeClearedByPayment: baseNotice && pastDueCents === 0,
+      noticeCleared: baseNotice && pastDueCents === 0,
     },
+    arrangement,
     programs,
+  };
+}
+
+/** Equal installments, one per bill after the current one; the last takes the rounding. */
+function installmentSchedule(arrangedCents, months, currentDueDate) {
+  const base = Math.floor(arrangedCents / months);
+  const start = Date.parse(`${currentDueDate}T00:00:00Z`);
+  return Array.from({ length: months }, (_, i) => ({
+    billDueDate: new Date(start + (i + 1) * ARRANGEMENT_RULES.billingCycleDays * DAY_MS).toISOString().slice(0, 10),
+    amountCents: i === months - 1 ? arrangedCents - base * (months - 1) : base,
+  }));
+}
+
+/**
+ * What a payment arrangement would look like now: eligibility, the down payment and an
+ * installment amount for each allowed length. The account summary carries this, so the
+ * page and the assistant show the same choices the post would accept.
+ */
+export function arrangementOffer(state) {
+  const pastDue = state.billing.pastDueCents;
+  const none = (reason, code) => ({ eligible: false, code, reason, options: [] });
+  if (state.arrangement?.status === "ACTIVE") {
+    return none("The account already has an active payment arrangement.", "3301");
+  }
+  if (pastDue <= 0) return none("There is no past-due balance to arrange.", "3300");
+  if (pastDue < ARRANGEMENT_RULES.minPastDueCents) {
+    return none(`Past-due balances under $${(ARRANGEMENT_RULES.minPastDueCents / 100).toFixed(2)} are paid in full rather than arranged.`, "3303");
+  }
+  const downPaymentCents = Math.min(pastDue, Math.ceil((pastDue * ARRANGEMENT_RULES.downPaymentShare) / 100) * 100);
+  const arrangedCents = pastDue - downPaymentCents;
+  return {
+    eligible: true,
+    pastDueCents: pastDue,
+    downPaymentCents,
+    arrangedCents,
+    options: ARRANGEMENT_RULES.months.map((months) => ({
+      months,
+      installmentCents: Math.floor(arrangedCents / months),
+      lastInstallmentCents: arrangedCents - Math.floor(arrangedCents / months) * (months - 1),
+    })),
   };
 }
 
@@ -132,6 +208,8 @@ export function getAccountSummary(accountNumber, now = new Date(), ledger = []) 
         disconnectNotice: state.collections.disconnectNotice,
         disconnectDate: state.collections.disconnectDate,
       },
+      arrangement: state.arrangement,
+      arrangementOffer: arrangementOffer(state),
       programs: state.programs,
       bankOnFile: { ...account.bankOnFile },
     },
@@ -159,6 +237,7 @@ export function getBillHistory(accountNumber, now = new Date(), ledger = []) {
     },
     programs: state.programs,
     pastDueCents: state.billing.pastDueCents,
+    arrangement: state.arrangement,
     bills: state.bills,
   });
 }
@@ -276,4 +355,59 @@ export function postProgramChange(accountNumber, input, ledger = [], now = new D
   if (check.refusal) return fail("CIS", "PostProgramChange", ...check.refusal);
   const entry = { t: "PRG", id: confirmationId("PRG", key), p: check.quote.program, e: check.quote.enroll, d: isoDate(0, now), k: key };
   return ok("CIS", "PostProgramChange", { duplicate: false, entry, confirmation: entry.id, ...check.quote });
+}
+
+/** Checks an arrangement request. Returns { refusal } or the quote with its schedule. */
+function checkArrangement(customer, input, ledger, now) {
+  const state = accountState(customer, ledger, now);
+  const offer = arrangementOffer(state);
+  if (!offer.eligible) return { refusal: [offer.code, offer.reason] };
+  const months = input?.months;
+  if (!ARRANGEMENT_RULES.months.includes(months)) {
+    return { refusal: ["3302", `Choose ${ARRANGEMENT_RULES.months.join(", ").replace(/, (\d+)$/, " or $1")} months.`] };
+  }
+  const latest = state.bills[state.bills.length - 1];
+  return {
+    quote: {
+      months,
+      pastDueCents: offer.pastDueCents,
+      downPaymentCents: offer.downPaymentCents,
+      downPaymentDate: isoDate(0, now),
+      arrangedCents: offer.arrangedCents,
+      installments: installmentSchedule(offer.arrangedCents, months, latest.dueDate),
+      currentBill: { amountCents: latest.amountDueCents, dueDate: latest.dueDate },
+      balanceAfterCents: state.billing.currentBalanceCents - offer.downPaymentCents,
+      clearsDisconnectNotice: state.collections.disconnectNotice,
+      keepTerms: "Pay each bill, including its installment, by its due date. A missed installment ends the arrangement and the remaining balance becomes past due.",
+      meterType: customer.account.meter.type,
+      bankOnFile: { ...customer.account.bankOnFile },
+    },
+  };
+}
+
+/** QuotePaymentArrangement: what an arrangement would do, with no side effects. */
+export function quoteArrangement(accountNumber, input, ledger = [], now = new Date()) {
+  const customer = findByAccount(accountNumber);
+  if (!customer) return fail("CIS", "QuotePaymentArrangement", "2001", "Account not found.");
+  const check = checkArrangement(customer, input, ledger, now);
+  if (check.refusal) return fail("CIS", "QuotePaymentArrangement", ...check.refusal);
+  return ok("CIS", "QuotePaymentArrangement", check.quote);
+}
+
+/**
+ * CreatePaymentArrangement: takes the down payment and sets up the installments, once
+ * per idempotency key.
+ */
+export function postArrangement(accountNumber, input, ledger = [], now = new Date()) {
+  const customer = findByAccount(accountNumber);
+  if (!customer) return fail("CIS", "CreatePaymentArrangement", "2001", "Account not found.");
+  const key = String(input?.idempotencyKey ?? "");
+  if (key.length < 8) return fail("CIS", "CreatePaymentArrangement", "3100", "An idempotency key is required.");
+  const existing = ledger.find((e) => e.t === "ARR" && e.k === key);
+  if (existing) return ok("CIS", "CreatePaymentArrangement", { duplicate: true, entry: existing, confirmation: existing.id });
+  const check = checkArrangement(customer, input, ledger, now);
+  if (check.refusal) return fail("CIS", "CreatePaymentArrangement", ...check.refusal);
+  const q = check.quote;
+  const entry = { t: "ARR", id: confirmationId("ARR", key), n: q.months, dp: q.downPaymentCents, a: q.arrangedCents, d: isoDate(0, now), k: key };
+  return ok("CIS", "CreatePaymentArrangement", { duplicate: false, entry, confirmation: entry.id, ...q });
 }

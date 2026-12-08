@@ -78,7 +78,8 @@ test("signed out: the state says so and offers the sign-in form", async () => {
   assert.equal(state.signedIn, false);
   assert.equal(state.customer, null);
   assert.match(state.signIn, /Never ask for a username or password/);
-  assert.ok(state.comingSoon.some((s) => /payment arrangements/.test(s)));
+  assert.ok(state.comingSoon.some((s) => /outage/.test(s)));
+  assert.ok(!state.comingSoon.some((s) => /arrangement/.test(s)), "arrangements are available now");
 });
 
 test("the front agent reads state through the runtime, within the call budget", async (t) => {
@@ -190,7 +191,7 @@ test("site.js has a greeting and a dialog for each irreversible action", async (
   assert.ok(AssistantMount.GREETING.length > 20);
   const reg = await registry();
   const irreversible = reg.catalog({ base: BASE, network: NETWORK }).filter((e) => e.effect === "irreversible").map((e) => e.name).sort();
-  assert.deepEqual(irreversible, ["pay_bill", "set_program"]);
+  assert.deepEqual(irreversible, ["pay_bill", "set_program", "set_up_payment_arrangement"]);
   assert.deepEqual(Object.keys(AssistantMount.DIALOGS).sort(), irreversible);
 });
 
@@ -269,4 +270,63 @@ test("an irreversible action without a review is refused", async () => {
   const result = await App.page.payBill(1000);
   assert.equal(result.ok, false);
   assert.match(result.reason, /Review the payment first/);
+});
+
+test("set_up_payment_arrangement: state offers choices, the dialog shows the schedule, confirming cancels the disconnection", async () => {
+  App.page.signOut();
+  assert.equal((await App.page.signIn("james.carter", "demo-james")).ok, true);
+  const state = await App.page.getState();
+  const offer = state.customer.arrangementOptions;
+  assert.equal(offer.available, true);
+  assert.deepEqual(offer.choices.map((c) => c.months), [2, 3, 4, 6]);
+  assert.equal(offer.downPayment, "$38.00");
+  assert.ok(!JSON.stringify(offer).includes("Cents"), "the offer is money as text");
+
+  const reg = await registry();
+  const declined = await runConfirmed(reg, "set_up_payment_arrangement", { months: 3 }, false);
+  assert.equal(declined.shown.title, "Set up this payment arrangement?");
+  assert.match(declined.shown.details["Down payment today"], /^\$38\.00 from Bank account ••7310$/);
+  assert.match(declined.shown.details["Installment 3"], /^\$49\.09, added to the bill due /);
+  assert.match(declined.shown.details.Disconnection, /Cancelled/);
+  await App.page.refreshAccount();
+  assert.equal(App.page.customer.paymentArrangement, null, "declining sets up nothing");
+
+  const { receipt } = await runConfirmed(reg, "set_up_payment_arrangement", { months: 3 }, true);
+  assert.equal(receipt.status, "succeeded");
+  assert.match(receipt.result.receipt.confirmation, /^ARR-\d{6}$/);
+  const c = App.page.customer;
+  assert.equal(c.pastDueCents, 0);
+  assert.equal(c.disconnectNotice, null);
+  assert.equal(c.paymentArrangement.status, "Active");
+  assert.equal(c.paymentArrangement.remaining, "$147.23");
+  assert.equal(c.arrangementOptions.available, false);
+  const totals = App.page.impact.totals();
+  assert.equal(totals.disconnects, 1);
+  assert.equal(totals.truckRolls, 2);
+  assert.equal(totals.minutes, 9, "an arrangement call is a long call");
+});
+
+test("set_up_payment_arrangement: a second arrangement and an invalid length are refused without a dialog", async () => {
+  const reg = await registry();
+  const again = await runConfirmed(reg, "set_up_payment_arrangement", { months: 3 }, true);
+  assert.match(again.shown.refusal, /already has an active payment arrangement/);
+  App.page.signOut();
+  assert.equal((await App.page.signIn("maria.lopez", "demo-maria")).ok, true);
+  const none = await runConfirmed(reg, "set_up_payment_arrangement", { months: 3 }, true);
+  assert.match(none.shown.refusal, /no past-due balance/);
+  assert.match((await App.page.getState()).customer.arrangementOptions.note, /no past-due balance/);
+});
+
+test("the widget example in the instructions renders as a widget", async () => {
+  const { parseAgentResponse } = await import("../web/site/runtime/cruse.js");
+  const { network } = await load();
+  const instructions = network.getAgentSpec("swvp_service_desk").instructions;
+  const fence = instructions.match(/```cruse-ui\n[\s\S]*?\n```/);
+  assert.ok(fence, "the example fence is in the front agent's instructions");
+  // A reply written the way the instructions show becomes text plus one choice widget.
+  const reply = parseAgentResponse(`Pick how many months.\n\n${fence[0]}`);
+  assert.equal(reply.text, "Pick how many months.");
+  assert.equal(reply.presentation.components[0].kind, "choice");
+  assert.equal(reply.presentationIssues, undefined);
+  assert.match(instructions, /Never write a tool call as text/);
 });

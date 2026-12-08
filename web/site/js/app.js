@@ -27,7 +27,6 @@ const PROGRAM_KEYS = Object.freeze({ autopay: "autopay", paperless: "paperless",
 
 const COMING_SOON = Object.freeze([
   "outage status and outage reporting",
-  "payment arrangements for past-due balances",
   "starting, stopping or transferring service",
 ]);
 
@@ -116,7 +115,7 @@ class PortalPage {
         ? null
         : "The visitor is not signed in. Only the visitor can sign in, with the Sign in form at the top of this page. Never ask for a username or password in chat.",
       availableNow: signedIn
-        ? ["account summary: balance, due date, past-due amount, meter type, rate plan, programs", "bill details, 13 months of usage and why the latest bill changed", "paying the bill from the bank account on file", "turning AutoPay, paperless billing, budget billing and outage alerts on or off", "the Impact page"]
+        ? ["account summary: balance, due date, past-due amount, meter type, rate plan, programs", "bill details, 13 months of usage and why the latest bill changed", "paying the bill from the bank account on file", "turning AutoPay, paperless billing, budget billing and outage alerts on or off", "a payment arrangement that spreads a past-due balance over a few months (see arrangementOptions)", "the Impact page"]
         : ["the Impact page", "signing in on the page to see an account summary"],
       comingSoon: [...COMING_SOON],
       contact: { ...CONTACT },
@@ -264,6 +263,33 @@ class PortalPage {
       return { ok: false, reason: "Review the change first, so the visitor sees its terms." };
     }
     return this.commitPending("programs");
+  }
+
+  /**
+   * Reviews a payment arrangement with no side effects: the down payment taken today and
+   * the installments added to the next bills.
+   * @param {number} months One of the lengths in customer.arrangementOptions.choices.
+   */
+  async quoteArrangement(months) {
+    if (!this.customer) return { ok: false, reason: "The visitor is not signed in. Payment arrangements need sign-in on the page." };
+    const result = await ApiClient.quote("arrangements", { months });
+    if (!result.ok) {
+      this.pending = null;
+      this.notify();
+      return { ok: false, reason: result.message || "The arrangement could not be reviewed." };
+    }
+    this.pending = { kind: "arrangement", months, quote: result.quote };
+    this.notify();
+    return { ok: true, quote: publicQuote(result.quote) };
+  }
+
+  /** Sets up the arrangement after a review of the same length (quoteArrangement). */
+  async setUpArrangement(months) {
+    const p = this.pending;
+    if (!p || p.kind !== "arrangement" || p.months !== months) {
+      return { ok: false, reason: "Review the arrangement first, so the visitor sees the down payment and installments." };
+    }
+    return this.commitPending("arrangements");
   }
 
   /** Hides the latest receipt. */

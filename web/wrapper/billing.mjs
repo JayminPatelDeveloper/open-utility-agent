@@ -179,7 +179,7 @@ function billView(bill) {
     amount: money(bill.totalCents),
     amountCents: bill.totalCents,
     amountDue: money(bill.amountDueCents ?? 0),
-    status: { OPEN: "Due", PAID: "Paid", PAST_DUE: "Past due" }[bill.status] ?? bill.status,
+    status: { OPEN: "Due", PAID: "Paid", PAST_DUE: "Past due", ARRANGED: "On payment arrangement" }[bill.status] ?? bill.status,
   };
 }
 

@@ -102,3 +102,45 @@ test("the ledger cannot be edited in the browser", async () => {
   const r = await fetch(`${dev.webOrigin}/api/account/summary`, { headers: { Authorization: `Bearer ${forged}` } });
   assert.equal(r.status, 401);
 });
+
+test("arrangement: down payment today, installments on the next bills, once per quote", async () => {
+  const login = await signIn("james.carter", "demo-james");
+  const t = login.session.token;
+  const [s0, bad] = await post("/api/arrangements/quote", { months: 5 }, t);
+  assert.equal(s0, 422);
+  assert.match(bad.message, /Choose 2, 3, 4 or 6 months/);
+  const [, q] = await post("/api/arrangements/quote", { months: 4 }, t);
+  assert.equal(q.ok, true);
+  assert.equal(q.quote.pastDue, "$185.23");
+  assert.equal(q.quote.downPayment, "$38.00");
+  assert.equal(q.quote.from, "Bank account ••7310");
+  assert.deepEqual(q.quote.installments.map((i) => i.amount), ["$36.80", "$36.80", "$36.80", "$36.83"]);
+  assert.equal(q.quote.clearsDisconnectNotice, true);
+
+  const [s1, r1] = await post("/api/arrangements", { quoteToken: q.quote.token }, t);
+  assert.equal(s1, 200);
+  assert.equal(r1.impact.task, "payment_arrangement");
+  assert.equal(r1.customer.balanceCents, login.customer.balanceCents - 3800, "only the down payment is taken today");
+  assert.equal(r1.customer.lastPayment.amount, "$38.00");
+  assert.equal(r1.customer.budgetBilling.eligible, true, "past due is on an arrangement");
+
+  const [, r2] = await post("/api/arrangements", { quoteToken: q.quote.token }, r1.session.token);
+  assert.equal(r2.receipt.duplicate, true);
+  assert.equal(r2.customer.balanceCents, r1.customer.balanceCents, "down payment not taken twice");
+
+  const [, bills] = await fetch(`${dev.webOrigin}/api/bills`, { headers: { Authorization: `Bearer ${r1.session.token}` } }).then(async (r) => [r.status, await r.json()]);
+  assert.ok(bills.history.some((b) => b.status === "On payment arrangement"));
+
+  // Paying the arranged balance early pays the arrangement off.
+  const [, pq] = await post("/api/payments/quote", { amountCents: r1.customer.balanceCents }, r1.session.token);
+  const [, pr] = await post("/api/payments", { quoteToken: pq.quote.token }, r1.session.token);
+  assert.equal(pr.customer.paymentArrangement.status, "Paid off");
+  assert.equal(pr.customer.balanceCents, 0);
+});
+
+test("the mock TIBCO ignores malformed arrangement entries in the ledger", async () => {
+  const { readLedger } = await import("../tibco-mock/services/http.mjs");
+  const header = (v) => ({ headers: { get: () => Buffer.from(JSON.stringify(v)).toString("base64url") } });
+  assert.equal(readLedger(header([{ t: "ARR", n: 3, dp: 3800, a: 14723, k: "x".repeat(10) }])).length, 1);
+  assert.equal(readLedger(header([{ t: "ARR", n: 0, dp: -5, a: "lots", k: "x" }])).length, 0);
+});

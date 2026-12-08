@@ -72,11 +72,12 @@
       <section id="view-home" aria-labelledby="home-title">
         <div class="hero">
           <h1 id="home-title">Power your day. Manage your service in one place.</h1>
-          <p>See your account, and soon pay bills, check outages and start or stop service, on the page or with our assistant.</p>
+          <p>See your bill, pay it, set up a payment arrangement and manage programs, on the page or with our assistant. Outages and moving service are coming soon.</p>
         </div>
         <div class="tiles">
           <a class="tile" href="#/account"><strong>My account</strong><span>Balance, due date, meter and programs</span></a>
           <a class="tile" href="#/bill"><strong>My bill</strong><span>Usage, charges and why your bill changed</span></a>
+          <a class="tile" href="#/pay"><strong>Pay</strong><span>Pay today or spread a past-due balance over a few months</span></a>
           <a class="tile" href="#/impact"><strong>Impact</strong><span>Calls and truck rolls self-service avoids</span></a>
         </div>
         <section class="card" aria-labelledby="status-title">
@@ -109,6 +110,7 @@
               <dl class="facts">
                 <dt>Due date</dt><dd id="acct-due"></dd>
                 <dt>Past due</dt><dd id="acct-pastdue"></dd>
+                <dt id="acct-arr-label" hidden>Payment arrangement</dt><dd id="acct-arr" hidden></dd>
                 <dt>Last payment</dt><dd id="acct-lastpay"></dd>
                 <dt>Pays from</dt><dd id="acct-method"></dd>
               </dl>
@@ -185,7 +187,7 @@
               <h2 id="bill-tips-title">Ways to manage it</h2>
               <p id="bill-budget"></p>
               <ul id="bill-tips"></ul>
-              <p class="muted small">Enrolling in budget billing and paying arrive in the next build piece.</p>
+              <p class="muted small"><a href="#/account">Turn on budget billing</a> · <a href="#/pay">Pay or set up a payment arrangement</a></p>
             </section>
           </div>
         </div>
@@ -203,7 +205,7 @@
             <form id="pay-form" novalidate>
               <fieldset class="choices">
                 <legend class="sr-only">Amount</legend>
-                <label class="choice"><input type="radio" name="pay-amount" id="pay-full" value="full" checked> <span>Full balance <strong id="pay-full-amount"></strong></span></label>
+                <label class="choice"><input type="radio" name="pay-amount" id="pay-full" value="full" checked> <span>Full balance <strong id="pay-full-amount"></strong> <span id="pay-full-note" class="muted small"></span></span></label>
                 <label class="choice" id="pay-pastdue-row"><input type="radio" name="pay-amount" id="pay-pastdue" value="pastdue"> <span>Past-due amount <strong id="pay-pastdue-amount"></strong></span></label>
                 <label class="choice"><input type="radio" name="pay-amount" id="pay-other" value="other"> <span>Other amount</span></label>
                 <label for="pay-other-amount" class="sr-only">Other amount in dollars</label>
@@ -222,6 +224,40 @@
               <button id="pay-confirm" type="button" class="primary">Pay now</button>
               <button id="pay-change" type="button" class="link-button">Change amount</button>
             </div>
+          </section>
+          <section id="arr-active" class="card" aria-labelledby="arr-active-title" hidden>
+            <h2 id="arr-active-title">Your payment arrangement</h2>
+            <dl class="facts" id="arr-active-facts"></dl>
+            <table class="lines"><caption class="sr-only">Installments</caption><tbody id="arr-active-schedule"></tbody></table>
+          </section>
+          <section id="arr-card" class="card" aria-labelledby="arr-title" hidden>
+            <h2 id="arr-title">Can't pay the past-due balance all at once?</h2>
+            <p id="arr-intro"></p>
+            <form id="arr-form" novalidate>
+              <fieldset class="choices" id="arr-choices">
+                <legend>Spread the rest over</legend>
+              </fieldset>
+              <p id="arr-error" class="error" role="alert"></p>
+              <button id="arr-review-btn" type="submit" class="primary">Review arrangement</button>
+            </form>
+          </section>
+          <section id="arr-review" class="card review" aria-labelledby="arr-review-title" hidden>
+            <h2 id="arr-review-title">Review your payment arrangement</h2>
+            <dl class="facts" id="arr-review-facts"></dl>
+            <h3>Installments</h3>
+            <table class="lines"><caption class="sr-only">Installments added to your next bills</caption><tbody id="arr-review-schedule"></tbody></table>
+            <p id="arr-review-note" class="note"></p>
+            <p id="arr-review-terms" class="muted small"></p>
+            <div class="row">
+              <button id="arr-confirm" type="button" class="primary">Set up arrangement</button>
+              <button id="arr-change" type="button" class="link-button">Change</button>
+            </div>
+          </section>
+          <section id="arr-receipt" class="card receipt-card" aria-labelledby="arr-receipt-title" role="status" hidden>
+            <h2 id="arr-receipt-title">Payment arrangement set up</h2>
+            <dl class="facts" id="arr-receipt-facts"></dl>
+            <p id="arr-receipt-note" class="note"></p>
+            <button id="arr-done" type="button">Done</button>
           </section>
           <section id="pay-receipt" class="card receipt-card" aria-labelledby="pay-receipt-title" role="status" hidden>
             <h2 id="pay-receipt-title">Payment received</h2>

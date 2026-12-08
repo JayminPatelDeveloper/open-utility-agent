@@ -24,6 +24,7 @@ class SiteActions {
     actions.register(SiteActions.openSignInAction());
     actions.register(SiteActions.payBillAction());
     actions.register(SiteActions.setProgramAction());
+    actions.register(SiteActions.setUpArrangementAction());
   }
 
   /**
@@ -185,6 +186,37 @@ class SiteActions {
   /** Change the program through the page's own operation. */
   static setProgram(args) {
     return App.page.setProgram(args.program, args.enroll);
+  }
+
+  /**
+   * Irreversible: set up a payment arrangement for a past-due balance. The browser shows
+   * the visitor the down payment and installment schedule from the site's review first.
+   */
+  static setUpArrangementAction() {
+    return {
+      name: "set_up_payment_arrangement",
+      description: "Set up a payment arrangement for the signed-in visitor's past-due balance: a down payment today from the bank account on file, and the rest in equal installments added to their next bills. Use only when website_get_portal_state shows arrangementOptions.available true, with a number of months from its choices; if the visitor did not say how many months, show the choices and ask once. The browser shows the visitor the down payment and installment schedule to confirm. Returns the confirmation number, or ok false with the site's reason.",
+      effect: "irreversible",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["months"],
+        properties: {
+          months: {
+            type: "integer",
+            minimum: 1,
+            maximum: 12,
+            description: "Number of months, one of arrangementOptions.choices.",
+          },
+        },
+      },
+      execute: SiteActions.setUpArrangement,
+    };
+  }
+
+  /** Set up the arrangement through the page's own operation. */
+  static setUpArrangement(args) {
+    return App.page.setUpArrangement(args.months);
   }
 }
 

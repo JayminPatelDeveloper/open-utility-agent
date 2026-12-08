@@ -50,14 +50,22 @@ Stop with **Ctrl+C**.
   **Model** to `openai/gpt-oss-120b` under Advanced settings if it is not already, then
   **Save and start**. Try: "What do I owe and when is it due?", "Why is my bill so high
   this month?" (as Maria), "Show me my usage for the last year as a chart", "I want to sign in",
-  "Show me the Impact page", "Pay my past-due balance" (as James), "Turn on paperless billing".
+  "Show me the Impact page", "Pay my past-due balance" (as James), "Can I spread my past-due
+  balance over a few months?" (as James), "Turn on paperless billing".
 - **Pay** and **programs**: pay the full balance, the past-due amount or another amount from
   the bank account on file, and turn AutoPay, paperless billing, budget billing or outage
   alerts on or off (on My account). Every change goes **review → confirm → receipt**, on the
   page or through the assistant's confirmation dialog, and the **Impact** page counts calls,
   truck rolls, disconnections and paper bills avoided. Try James: pay the past-due amount
   (the disconnection is cancelled), then turn on budget billing.
-- **Demo sandbox:** there is no database. Each visitor's payments and program changes live in
+- **Payment arrangement** (Pay page, or ask the assistant): a customer with a past-due balance
+  pays a down payment today (20% of the past-due amount, rounded up to whole dollars) and
+  spreads the rest over 2, 3, 4 or 6 months, added to their next bills. The disconnection is
+  cancelled while the arrangement is kept. Try James: arrange his $185.23 over 3 months.
+  The policy is fictional and lives in one place, `tibco-mock/services/cis.mjs`
+  (`ARRANGEMENT_RULES`); the account summary carries the choices, so the page and the
+  assistant always offer what the system would accept.
+- **Demo sandbox:** there is no database. Each visitor's payments, program changes and arrangements live in
   a ledger inside their signed session token; the wrapper sends it to the mock TIBCO with
   every call. Signing out (or a new sign-in) starts fresh.
 - **My bill** shows the latest bill, its charges, 13 bills of usage and why the bill changed
@@ -160,13 +168,14 @@ open-utility-agent/
 │  ├─ wrapper/               portable API wrapper: tibco-client, session (tokens + quotes), ledger, masking,
 │  │                         auth, account, billing, programs, payments, health
 │  ├─ netlify/functions/     thin handlers → wrapper (/api/health, /api/auth/login, /api/account/summary,
-│  │                         /api/bills, /api/payments[/quote], /api/programs[/quote])
+│  │                         /api/bills, /api/payments[/quote], /api/programs[/quote],
+│  │                         /api/arrangements[/quote])
 │  └─ netlify.toml
 ├─ tibco-mock/               Netlify site #2 (base directory: tibco-mock)
 │  ├─ data/                  synthetic customers, fictional tariff, weather and usage profiles
 │  ├─ services/              mock ESB operations (ping, CIS) + service-key check
 │  ├─ netlify/functions/     thin handlers (/esb/ping, /esb/cis/authenticate, /esb/cis/accounts/:n/summary,
-│  │                         …/bills, …/payments[/quote], …/programs[/quote])
+│  │                         …/bills, …/payments[/quote], …/programs[/quote], …/arrangements[/quote])
 │  ├─ public/                info page
 │  └─ netlify.toml
 ├─ scripts/dev.mjs           local server for both tiers (no installs)

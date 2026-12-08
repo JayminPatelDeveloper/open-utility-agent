@@ -17,7 +17,7 @@ export class AssistantMount {
   /**
    * The first chat message once the visitor has a key: what the assistant can do here.
    */
-  static GREETING = "Hi! I can explain your bill, take a payment and turn AutoPay, paperless billing, budget billing or outage alerts on or off. You confirm every change. Outages and moves are coming soon.";
+  static GREETING = "Hi! I can explain your bill, take a payment, spread a past-due balance over a few months, and turn AutoPay, paperless billing, budget billing or outage alerts on or off. You confirm every change. Outages and moves are coming soon.";
 
   /**
    * The confirmation dialog's words for each irreversible action. Name each button after
@@ -36,6 +36,12 @@ export class AssistantMount {
       sentence: "Southwest Valley Power will make this change to your account today.",
       confirm: "Make the change",
       decline: "Keep it as it is",
+    },
+    set_up_payment_arrangement: {
+      title: "Set up this payment arrangement?",
+      sentence: "Southwest Valley Power will take the down payment today from your bank account on file and add the installments to your next bills.",
+      confirm: "Set up arrangement",
+      decline: "Not now",
     },
   };
 
@@ -310,6 +316,26 @@ export class AssistantMount {
       q.terms.forEach((term, i) => {
         details[q.terms.length > 1 ? `Terms ${i + 1}` : "Terms"] = term;
       });
+      return details;
+    }
+    if (action === "set_up_payment_arrangement") {
+      const review = await App.page.quoteArrangement(args.months);
+      if (!review.ok) {
+        return { refusal: review.reason };
+      }
+      const q = review.quote;
+      const details = {
+        "Down payment today": `${q.downPayment} from ${q.from}`,
+        "Spread over": `${q.months} months (${q.arranged})`,
+      };
+      q.installments.forEach((item, i) => {
+        details[`Installment ${i + 1}`] = `${item.amount}, added to the bill due ${item.addedToBillDue}`;
+      });
+      details["Current bill"] = `${q.currentBill.amount}, still due ${AssistantMount.readableDate(q.currentBill.dueDate)}`;
+      if (q.clearsDisconnectNotice) {
+        details["Disconnection"] = "Cancelled while the arrangement is kept";
+      }
+      details["Terms"] = q.terms;
       return details;
     }
     return {};

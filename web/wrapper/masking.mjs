@@ -49,8 +49,49 @@ export function toAccountSummary(body) {
     disconnectNotice: account.collections.disconnectNotice
       ? { scheduledDate: account.collections.disconnectDate }
       : null,
+    paymentArrangement: arrangementView(account.arrangement),
+    arrangementOptions: arrangementOfferView(account.arrangementOffer),
     programs,
     budgetBilling: (({ eligible, note }) => ({ eligible, note }))(budgetBillingEligibility(programs.budgetBilling, b.pastDueCents)),
     paymentMethod: `Bank account ${maskTail(account.bankOnFile.accountNumber)}`,
+  };
+}
+
+/** "2027-01-19" → "Jan 19, 2027" */
+function shortDate(iso) {
+  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+/** The customer's payment arrangement, if any, in customer terms. */
+export function arrangementView(a) {
+  if (!a) return null;
+  return {
+    status: a.status === "ACTIVE" ? "Active" : "Paid off",
+    confirmation: a.id,
+    startDate: a.startDate,
+    months: a.months,
+    downPayment: money(a.downPaymentCents),
+    arranged: money(a.arrangedCents),
+    remaining: money(a.remainingCents),
+    remainingCents: a.remainingCents,
+    installments: a.installments.map((i) => ({ addedToBillDue: shortDate(i.billDueDate), amount: money(i.amountCents) })),
+  };
+}
+
+/** What a new arrangement would look like now, or why one is not available. */
+export function arrangementOfferView(o) {
+  if (!o) return { available: false, note: "Payment arrangements are not available right now." };
+  if (!o.eligible) return { available: false, note: o.reason };
+  return {
+    available: true,
+    note: "Pay a down payment today and the rest in equal installments added to your next bills. A scheduled disconnection is cancelled while the arrangement is kept.",
+    pastDue: money(o.pastDueCents),
+    downPayment: money(o.downPaymentCents),
+    arranged: money(o.arrangedCents),
+    choices: o.options.map((x) => ({
+      months: x.months,
+      perMonth: money(x.installmentCents),
+      ...(x.lastInstallmentCents !== x.installmentCents ? { lastMonth: money(x.lastInstallmentCents) } : {}),
+    })),
   };
 }
