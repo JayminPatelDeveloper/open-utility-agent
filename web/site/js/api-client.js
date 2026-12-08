@@ -70,6 +70,11 @@ export class ApiClient {
     return result.ok ? { ok: true, customer: result.customer } : result;
   }
 
+  /** The signed-in customer's bills, history and explanation. */
+  static async bills() {
+    return ApiClient.request("/api/bills", { auth: true });
+  }
+
   /** The signed-in customer's masked account summary. */
   static async accountSummary() {
     return ApiClient.request("/api/account/summary", { auth: true });

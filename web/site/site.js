@@ -2,8 +2,8 @@
 //   <script type="module" src="site.js"></script>
 // The page needs the mount markup from assistant-section.html.
 // Southwest Valley Power: the page object lives in js/app.js (loaded by js/ui.js from
-// the same URL). Piece 3 uses it in reviewDetails() for payments and orders.
-// eslint-disable-next-line no-unused-vars
+// the same URL). site.js uses it to start a new chat whenever the signed-in customer
+// changes, and Piece 3 uses it in reviewDetails() for payments and orders.
 import { App } from "./js/app.js";
 
 /**
@@ -58,12 +58,73 @@ export class AssistantMount {
       if (!needsKey) {
         AssistantMount.greet();
       }
+      AssistantMount.watchIdentity();
       return booted.engine;
     } catch (error) {
       // The page must keep working without the assistant.
       status.textContent = "The assistant could not load. You can still use the page directly.";
       console.error("Assistant startup failed", error);
       return null;
+    }
+  }
+
+  /**
+   * Who the chat is about: the signed-in customer's masked account, or null when signed
+   * out. Plain data, so tests can check it.
+   *
+   * :param page: App.page.
+   * :return: A string key, or null.
+   */
+  static identityOf(page) {
+    return page?.customer ? `${page.customer.name}|${page.customer.account}` : null;
+  }
+
+  /**
+   * Start a new chat whenever the signed-in customer changes (sign in, sign out, another
+   * customer, or an expired session), so one customer's account details never stay in
+   * the conversation, or in the model's memory of it, for the next.
+   */
+  static watchIdentity() {
+    let last = AssistantMount.identityOf(App.page);
+    App.page.onChange((page) => {
+      const now = AssistantMount.identityOf(page);
+      if (now === last) {
+        return;
+      }
+      const hadChat = last !== null || document.querySelectorAll("#ns-msgs .ns-msg").length > 1;
+      last = now;
+      if (!hadChat) {
+        // Nothing to clear. Keep the status line truthful if it still talks about sign-in.
+        const status = document.querySelector("#assistant-status");
+        if (status && /^Signed (in|out)/.test(status.textContent)) {
+          status.textContent = now ? `Signed in as ${page.customer.name}. New chat.` : "Signed out.";
+        }
+        return;
+      }
+      AssistantMount.startNewChat(now
+        ? `Signed in as ${page.customer.name}. The assistant started a new chat for this account.`
+        : "Signed out. The assistant started a new chat and cleared the earlier conversation.");
+    });
+  }
+
+  /**
+   * Clear the conversation the same way the runtime's New chat button does, and say so
+   * in the status line.
+   *
+   * :param note: The status line text.
+   */
+  static startNewChat(note) {
+    const button = document.querySelector("#ns-newchat");
+    if (button && !button.disabled) {
+      button.click();
+    } else if (AssistantMount.engine) {
+      // A turn is still running: clear the model's memory now; the screen clears on the
+      // next New chat.
+      AssistantMount.engine.resetHistory();
+    }
+    const status = document.querySelector("#assistant-status");
+    if (status) {
+      status.textContent = note;
     }
   }
 

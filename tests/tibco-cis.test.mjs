@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { authenticateCustomer, getAccountSummary } from "../tibco-mock/services/cis.mjs";
+import { authenticateCustomer, getAccountSummary, getBillHistory } from "../tibco-mock/services/cis.mjs";
 import authFn from "../tibco-mock/netlify/functions/esb-cis-authenticate.mjs";
 import summaryFn from "../tibco-mock/netlify/functions/esb-cis-account-summary.mjs";
 
@@ -22,7 +22,11 @@ test("GetAccountSummary resolves dates against today", () => {
   assert.equal(res.status.code, "0000");
   assert.equal(res.body.account.billing.dueDate, "2026-12-19");
   assert.equal(res.body.account.collections.disconnectDate, "2026-12-16");
-  assert.equal(res.body.account.billing.pastDueCents, 26810);
+  const bills = getBillHistory("4421002208", now).body.bills;
+  const pastDue = bills.filter((b) => b.status === "PAST_DUE");
+  assert.equal(pastDue.length, 2, "James has two unpaid bills");
+  assert.equal(res.body.account.billing.pastDueCents, pastDue[0].totalCents + pastDue[1].totalCents);
+  assert.equal(res.body.account.billing.currentBalanceCents, res.body.account.billing.pastDueCents + bills.at(-1).totalCents);
 });
 
 test("GetAccountSummary returns 2001 for an unknown account", () => {

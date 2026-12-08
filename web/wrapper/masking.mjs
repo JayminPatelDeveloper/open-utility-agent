@@ -4,6 +4,8 @@
 // codes; names shortened to first name + last initial. Everything the page shows and
 // the agent reads goes through here.
 
+import { budgetBillingEligibility } from "./programs.mjs";
+
 /** "4421002177" → "••2177" */
 export function maskTail(value, keep = 4) {
   const text = String(value ?? "");
@@ -48,6 +50,7 @@ export function toAccountSummary(body) {
       ? { scheduledDate: account.collections.disconnectDate }
       : null,
     programs,
+    budgetBilling: (({ eligible, note }) => ({ eligible, note }))(budgetBillingEligibility(programs.budgetBilling, b.pastDueCents)),
     paymentMethod: `Bank account ${maskTail(account.bankOnFile.accountNumber)}`,
   };
 }

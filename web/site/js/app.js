@@ -11,12 +11,12 @@ import { ImpactModel } from "./impact-model.js";
 const SECTIONS = Object.freeze({
   home: "Home",
   account: "My account",
+  bill: "My bill",
   impact: "Impact",
 });
 
 const COMING_SOON = Object.freeze([
   "outage status and outage reporting",
-  "bill details and why a bill changed",
   "paying a bill",
   "AutoPay, paperless billing and budget billing enrollment",
   "payment arrangements for past-due balances",
@@ -28,10 +28,28 @@ const CONTACT = Object.freeze({
   emergency: "For downed, sparking or damaged lines: stay at least 35 feet away and call 911, then 1-800-555-0199 (fictional, 24/7).",
 });
 
+const PROGRAM_LABELS = Object.freeze({
+  autopay: "AutoPay",
+  paperless: "Paperless billing",
+  budgetBilling: "Budget billing",
+  outageAlerts: "Outage alerts",
+});
+
+/** The account summary as the agent reads it: programs in plain words, not field names. */
+function agentCustomer(customer) {
+  const copy = structuredClone(customer);
+  copy.programs = Object.fromEntries(Object.entries(PROGRAM_LABELS).map(([key, label]) => [label, customer.programs?.[key] ? "On" : "Off"]));
+  copy.budgetBillingAvailability = customer.budgetBilling?.note ?? null;
+  delete copy.budgetBilling;
+  return copy;
+}
+
 class PortalPage {
   constructor() {
     this.section = "home";
     this.customer = null;
+    this.bills = null;
+    this.billsError = null;
     this.signInOpen = false;
     this.impact = new ImpactModel();
     this.listeners = new Set();
@@ -71,12 +89,12 @@ class PortalPage {
       currentSection: this.section,
       sections: { ...SECTIONS },
       signedIn,
-      customer: signedIn ? structuredClone(this.customer) : null,
+      customer: signedIn ? agentCustomer(this.customer) : null,
       signIn: signedIn
         ? null
         : "The visitor is not signed in. Only the visitor can sign in, with the Sign in form at the top of this page. Never ask for a username or password in chat.",
       availableNow: signedIn
-        ? ["account summary: balance, due date, past-due amount, meter type, rate plan, programs", "the Impact page"]
+        ? ["account summary: balance, due date, past-due amount, meter type, rate plan, programs", "bill details, 13 months of usage and why the latest bill changed", "the Impact page"]
         : ["the Impact page", "signing in on the page to see an account summary"],
       comingSoon: [...COMING_SOON],
       contact: { ...CONTACT },
@@ -113,17 +131,58 @@ class PortalPage {
     const result = await ApiClient.login(username, password);
     if (result.ok) {
       this.customer = result.customer;
+      this.bills = null;
       this.signInOpen = false;
     }
     this.notify();
     return result;
   }
 
+  /**
+   * Loads the signed-in customer's bills and the explanation of the latest one.
+   * @returns {Promise<object>} The wrapper's answer, or { ok: false, reason }.
+   */
+  async loadBills() {
+    if (!ApiClient.hasSession()) {
+      this.bills = null;
+      return { ok: false, reason: "sign_in_required", message: "Please sign in at the top of the page to see your bills." };
+    }
+    const result = await ApiClient.bills();
+    if (result.ok) {
+      this.bills = result;
+      this.billsError = null;
+    } else {
+      if (result.reason === "sign_in_required") this.customer = null;
+      this.billsError = result.message || "Bills could not be loaded.";
+    }
+    this.notify();
+    return result;
+  }
+
+  /**
+   * The agent's view of the latest bill: details, line items, 13 periods of history and
+   * why it changed. Reads fresh data each time.
+   */
+  async getBillDetails() {
+    const result = await this.loadBills();
+    if (!result.ok) {
+      return { ok: false, reason: result.reason === "sign_in_required" ? "The visitor is not signed in. Bills need sign-in on the page." : result.message };
+    }
+    return {
+      ok: true,
+      latest: structuredClone(result.latest),
+      previous: structuredClone(result.previous),
+      explanation: structuredClone(result.explanation),
+      history: result.history.map(({ month, days, kwh, amount, status }) => ({ month, days, kwh, amount, status })),
+    };
+  }
+
   /** Signs out and forgets the account. */
   signOut() {
     ApiClient.clearSession();
     this.customer = null;
-    if (this.section === "account") this.section = "home";
+    this.bills = null;
+    if (this.section === "account" || this.section === "bill") this.section = "home";
     this.notify();
     return { ok: true };
   }

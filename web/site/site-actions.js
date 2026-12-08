@@ -19,6 +19,7 @@ class SiteActions {
    */
   static registerActions(actions) {
     actions.register(SiteActions.readStateAction());
+    actions.register(SiteActions.billDetailsAction());
     actions.register(SiteActions.goToSectionAction());
     actions.register(SiteActions.openSignInAction());
   }
@@ -30,7 +31,7 @@ class SiteActions {
   static readStateAction() {
     return {
       name: "get_portal_state",
-      description: "Read the portal's current state: whether the visitor is signed in, their account summary (balance, due date, past-due amount, disconnection notice, meter, rate plan, programs, payment method), the section on screen, what the site offers now and what is coming soon, and contact numbers. Call it before answering about the account or the site, and again in each turn that needs it: the visitor can also use the page.",
+      description: "Read the portal's current state: whether the visitor is signed in, their account summary (balance, due date, past-due amount, disconnection notice, meter, rate plan, programs, payment method), the section on screen, what the site offers now and what is coming soon, and contact numbers. Call it before answering about the account or the site, and again in each turn that needs it: the visitor can also use the page. For a bill, usage or budget billing question, call website_get_bill_details instead.",
       effect: "read",
       inputSchema: {
         type: "object",
@@ -47,12 +48,35 @@ class SiteActions {
   }
 
   /**
+   * The read action for bills: latest bill, charges, 13 periods of history and the
+   * site's own explanation of why the bill changed.
+   */
+  static billDetailsAction() {
+    return {
+      name: "get_bill_details",
+      description: "Read the signed-in visitor's latest bill (period, days, kWh, amount, due date, charges), the previous bill, 13 bills of usage history and the site's explanation of why the bill changed (drivers with estimated effects, comparison with last year, budget billing estimate, tips). Call it for any question about a bill, usage, budget billing or why a bill went up or down, again in each turn that needs it: the signed-in customer can change. Returns ok false when the visitor is not signed in.",
+      effect: "read",
+      inputSchema: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      },
+      execute: SiteActions.billDetails,
+    };
+  }
+
+  /** Read the bills through the page's own loader. */
+  static billDetails() {
+    return App.page.getBillDetails();
+  }
+
+  /**
    * A reversible write: show a section of the page.
    */
   static goToSectionAction() {
     return {
       name: "go_to_section",
-      description: "Show a section of this page, such as the account summary or the Impact page, when the visitor asks to see it. Returns the section now on screen, or ok false with a reason.",
+      description: "Show a section of this page, such as the account summary, the bill or the Impact page, when the visitor asks to see it. Returns the section now on screen, or ok false with a reason.",
       effect: "write",
       inputSchema: {
         type: "object",
@@ -62,7 +86,7 @@ class SiteActions {
           section: {
             type: "string",
             enum: App.page.sectionIds(),
-            description: "home, account or impact.",
+            description: "home, account, bill or impact.",
           },
         },
       },

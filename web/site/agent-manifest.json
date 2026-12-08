@@ -13,6 +13,7 @@
       ],
       "sample_queries": [
         "What do I owe and when is it due?",
+        "Why is my bill so high this month?",
         "Show me the Impact page.",
         "I want to sign in.",
         "Can I pay my bill here?",
@@ -73,6 +74,7 @@
     "bridge": "./bridge/action-bridge.html",
     "agentTools": [
       "get_portal_state",
+      "get_bill_details",
       "go_to_section",
       "open_sign_in"
     ]

@@ -23,6 +23,7 @@
       <nav class="main-nav" aria-label="Main">
         <a href="#/home" data-nav="home">Home</a>
         <a href="#/account" data-nav="account">My account</a>
+        <a href="#/bill" data-nav="bill">My bill</a>
         <a href="#/impact" data-nav="impact">Impact</a>
         <span class="soon" title="Coming in the next build piece">Outages</span>
         <span class="soon" title="Coming in the next build piece">Pay</span>
@@ -75,8 +76,8 @@
         </div>
         <div class="tiles">
           <a class="tile" href="#/account"><strong>My account</strong><span>Balance, due date, meter and programs</span></a>
+          <a class="tile" href="#/bill"><strong>My bill</strong><span>Usage, charges and why your bill changed</span></a>
           <a class="tile" href="#/impact"><strong>Impact</strong><span>Calls and truck rolls self-service avoids</span></a>
-          <div class="tile tile-soon"><strong>Coming next</strong><span>Outages, bills, payments, programs, start / stop</span></div>
         </div>
         <section class="card" aria-labelledby="status-title">
           <div class="card-head">
@@ -129,8 +130,54 @@
               <button id="account-refresh" type="button">Refresh</button>
             </div>
             <ul class="programs" id="acct-programs"></ul>
-            <p class="muted small">Paying, enrolling and bill details arrive in the next build piece.</p>
+            <p class="muted small"><a href="#/bill">See bill details and why your bill changed</a>. Paying and enrolling arrive in the next build piece.</p>
           </section>
+        </div>
+      </section>
+
+      <section id="view-bill" aria-labelledby="bill-title" hidden>
+        <h1 id="bill-title">My bill</h1>
+        <div id="bill-signed-out" class="card">
+          <p>Sign in to see your bill, 13 months of usage and why your bill changed.</p>
+          <button id="bill-signin" type="button" class="primary">Sign in</button>
+        </div>
+        <p id="bill-status" class="muted" role="status"></p>
+        <div id="bill-details" hidden>
+          <div class="grid2">
+            <section class="card" aria-labelledby="bill-latest-title">
+              <h2 id="bill-latest-title">Latest bill</h2>
+              <p class="big" id="bill-amount"></p>
+              <dl class="facts">
+                <dt>Billing period</dt><dd id="bill-period"></dd>
+                <dt>Usage</dt><dd id="bill-usage"></dd>
+                <dt>Due date</dt><dd id="bill-due"></dd>
+                <dt>Status</dt><dd id="bill-state"></dd>
+                <dt>Rate plan</dt><dd id="bill-rate"></dd>
+              </dl>
+            </section>
+            <section class="card" aria-labelledby="bill-why-title">
+              <h2 id="bill-why-title">Why did my bill change?</h2>
+              <p id="bill-change" class="change"></p>
+              <ol id="bill-drivers" class="drivers"></ol>
+              <p id="bill-lastyear" class="muted small"></p>
+            </section>
+          </div>
+          <section class="card" aria-labelledby="bill-chart-title">
+            <h2 id="bill-chart-title">Usage, last 13 bills (kWh)</h2>
+            <div id="bill-chart" class="chart" role="img" aria-label="Bar chart of kWh used in each of the last 13 bills"></div>
+          </section>
+          <div class="grid2">
+            <section class="card" aria-labelledby="bill-lines-title">
+              <h2 id="bill-lines-title">Charges on this bill</h2>
+              <table class="lines"><tbody id="bill-lines"></tbody></table>
+            </section>
+            <section class="card" aria-labelledby="bill-tips-title">
+              <h2 id="bill-tips-title">Ways to manage it</h2>
+              <p id="bill-budget"></p>
+              <ul id="bill-tips"></ul>
+              <p class="muted small">Enrolling in budget billing and paying arrive in the next build piece.</p>
+            </section>
+          </div>
         </div>
       </section>
 

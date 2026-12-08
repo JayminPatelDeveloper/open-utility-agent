@@ -43,7 +43,17 @@ test("sign in, read my account, and refuse bad or missing sessions", async () =>
   assert.equal(mine.status, 200);
   const summary = await mine.json();
   assert.equal(summary.customer.account, "••2208");
-  assert.equal(summary.customer.pastDue, "$268.10");
+  assert.ok(summary.customer.pastDueCents > 0);
+  assert.match(summary.customer.pastDue, /^\$\d+\.\d\d$/);
+
+  const bills = await fetch(`${dev.webOrigin}/api/bills`, { headers: { Authorization: `Bearer ${login.session.token}` } });
+  assert.equal(bills.status, 200);
+  const b = await bills.json();
+  assert.equal(b.history.length, 13);
+  assert.equal(b.latest.status, "Due");
+  assert.ok(b.explanation.drivers.length >= 2);
+  assert.equal(b.explanation.budgetBilling.eligible, false, "past due blocks budget billing");
+  assert.equal((await fetch(`${dev.webOrigin}/api/bills`)).status, 401);
 
   const none = await fetch(`${dev.webOrigin}/api/account/summary`);
   assert.equal(none.status, 401);

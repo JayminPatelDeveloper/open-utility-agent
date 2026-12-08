@@ -170,3 +170,17 @@ body > dialog button { margin-right: 8px; }
   .assistant-review dl { grid-template-columns: 1fr; gap: 0; }
   .assistant-review dd { margin-bottom: 8px; }
 }
+
+/* Bill */
+.change { font-weight: 600; margin: 0 0 8px; }
+.drivers { margin: 0; padding-left: 20px; }
+.drivers li { margin: 6px 0; }
+.chart svg { display: block; }
+.chart .bar { fill: #9cc5c9; }
+.chart .bar.latest { fill: var(--brand); }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font-size: 12px; }
+.lines { width: 100%; border-collapse: collapse; font-size: 14px; }
+.lines td { padding: 6px 0; border-top: 1px solid var(--line); vertical-align: top; }
+.lines td:last-child { text-align: right; white-space: nowrap; padding-left: 12px; }
+.lines tr.total td { font-weight: 700; border-top: 2px solid var(--ink); }

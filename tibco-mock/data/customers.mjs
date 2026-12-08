@@ -3,6 +3,8 @@
 // Southwest Valley Power is a fictional utility. These people, addresses, account
 // numbers, meters and bank numbers are invented for the demo and belong to no one.
 // Dates are stored as offsets in days from "today", so the demo never goes stale.
+// Bills and balances are computed in data/billing.mjs from usage, weather and the tariff.
+// lastPayment is a fixed amount in cents, or "PREVIOUS_BILL" for the bill before the latest.
 
 /**
  * Demo sign-ins. The page offers these through "Use a demo customer".
@@ -40,11 +42,9 @@ export const CUSTOMERS = {
       },
       meter: { meterNumber: "SM-88213440", type: "AMI", communicating: true },
       billing: {
-        currentBalanceCents: 18942,
-        pastDueCents: 0,
-        dueInDays: 15,
         lastBillIssuedDaysAgo: 6,
-        lastPaymentCents: 11218,
+        unpaidPreviousBills: 0,
+        lastPayment: "PREVIOUS_BILL",
         lastPaymentDaysAgo: 24,
       },
       collections: { disconnectNotice: false, disconnectInDays: null },
@@ -72,11 +72,9 @@ export const CUSTOMERS = {
       },
       meter: { meterNumber: "EM-10427731", type: "LEGACY_AMR", communicating: false },
       billing: {
-        currentBalanceCents: 26810 + 12395,
-        pastDueCents: 26810,
-        dueInDays: 12,
         lastBillIssuedDaysAgo: 9,
-        lastPaymentCents: 9000,
+        unpaidPreviousBills: 2,
+        lastPayment: 9000,
         lastPaymentDaysAgo: 61,
       },
       collections: { disconnectNotice: true, disconnectInDays: 9 },
@@ -104,11 +102,9 @@ export const CUSTOMERS = {
       },
       meter: { meterNumber: "SM-88219962", type: "AMI", communicating: true },
       billing: {
-        currentBalanceCents: 7364,
-        pastDueCents: 0,
-        dueInDays: 20,
         lastBillIssuedDaysAgo: 1,
-        lastPaymentCents: 6980,
+        unpaidPreviousBills: 0,
+        lastPayment: "PREVIOUS_BILL",
         lastPaymentDaysAgo: 30,
       },
       collections: { disconnectNotice: false, disconnectInDays: null },

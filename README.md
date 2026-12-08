@@ -44,12 +44,16 @@ Stop with **Ctrl+C**.
   | Username | Password | Story |
   |---|---|---|
   | `maria.lopez` | `demo-maria` | Smart meter, high winter bill |
-  | `james.carter` | `demo-james` | Standard meter, past-due balance, disconnection scheduled |
+  | `james.carter` | `demo-james` | Standard meter, two unpaid bills, disconnection scheduled |
   | `priya.shah` | `demo-priya` | Smart meter, AutoPay and paperless, moving soon |
 - **Assistant** (right column): open **⚙ AI model settings**, paste your Otari key, set
   **Model** to `openai/gpt-oss-120b` under Advanced settings if it is not already, then
-  **Save and start**. Try: "What do I owe and when is it due?", "I want to sign in",
+  **Save and start**. Try: "What do I owe and when is it due?", "Why is my bill so high
+  this month?" (as Maria), "Show me my usage for the last year as a chart", "I want to sign in",
   "Show me the Impact page", "Can I pay my bill here?".
+- **My bill** shows the latest bill, its charges, 13 bills of usage and why the bill changed
+  (billing days, weather, daily use, price tier, same time last year). Bills come from a
+  fictional tariff (RS-1), fictional weather and synthetic usage, computed relative to today.
   On `127.0.0.1` the runtime keeps the key in a cookie other local sites can read, so use a
   key with a low spending limit and select **Delete setup** when you are done.
 
@@ -144,13 +148,13 @@ open-utility-agent/
 │  │  ├─ agent-manifest.json, links.json
 │  │  ├─ southwest_valley_power.network.json, agent-mcp.json, .well-known/, bridge/  (generated)
 │  │  └─ runtime/            Cognizant agentic-web runtime (copied unchanged)
-│  ├─ wrapper/               portable API wrapper: tibco-client, session, masking, auth, account, health
-│  ├─ netlify/functions/     thin handlers → wrapper (/api/health, /api/auth/login, /api/account/summary)
+│  ├─ wrapper/               portable API wrapper: tibco-client, session, masking, auth, account, billing, health
+│  ├─ netlify/functions/     thin handlers → wrapper (/api/health, /api/auth/login, /api/account/summary, /api/bills)
 │  └─ netlify.toml
 ├─ tibco-mock/               Netlify site #2 (base directory: tibco-mock)
-│  ├─ data/                  synthetic customers
+│  ├─ data/                  synthetic customers, fictional tariff, weather and usage profiles
 │  ├─ services/              mock ESB operations (ping, CIS) + service-key check
-│  ├─ netlify/functions/     thin handlers (/esb/ping, /esb/cis/authenticate, /esb/cis/accounts/:n/summary)
+│  ├─ netlify/functions/     thin handlers (/esb/ping, /esb/cis/authenticate, /esb/cis/accounts/:n/summary, /esb/cis/accounts/:n/bills)
 │  ├─ public/                info page
 │  └─ netlify.toml
 ├─ scripts/dev.mjs           local server for both tiers (no installs)

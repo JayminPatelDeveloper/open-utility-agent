@@ -125,14 +125,49 @@ test("signed in: the agent gets a masked summary only", async () => {
   assert.equal(state.signedIn, true);
   assert.equal(state.customer.name, "Maria L.");
   assert.equal(state.customer.account, "••2177");
-  assert.equal(state.customer.balance, "$189.42");
+  assert.match(state.customer.balance, /^\$\d+\.\d\d$/);
   const text = JSON.stringify(state);
   for (const secret of ["4421002177", "7731004421", "maria.lopez@example.com", "555-0101", "SM-88213440", "Lopez", "token"]) {
     assert.ok(!text.includes(secret), `agent state must not contain ${secret}`);
   }
+  assert.deepEqual(state.customer.programs, { "AutoPay": "Off", "Paperless billing": "Off", "Budget billing": "Off", "Outage alerts": "On" });
+  assert.equal(App.page.customer.programs.budgetBilling, false, "the page keeps its own field names");
   const again = await runAction(reg, "open_sign_in");
   assert.equal(again.ok, false);
   assert.match(again.reason, /already signed in/);
+});
+
+test("get_bill_details explains Maria's latest bill with masked data", async () => {
+  const reg = await registry();
+  const details = await runAction(reg, "get_bill_details");
+  assert.equal(details.ok, true);
+  assert.equal(details.latest.days, 33);
+  assert.equal(details.history.length, 13);
+  const keys = details.explanation.drivers.map((d) => d.key);
+  for (const k of ["usage", "days", "tier", "weather"]) assert.ok(keys.includes(k), `driver ${k}`);
+  assert.equal(details.explanation.budgetBilling.eligible, true);
+  const text = JSON.stringify(details);
+  for (const secret of ["4421002177", "7731004421", "maria.lopez@example.com", "Lopez"]) {
+    assert.ok(!text.includes(secret), `bill details must not contain ${secret}`);
+  }
+});
+
+test("James's account summary says why budget billing is not available yet", async () => {
+  App.page.signOut();
+  assert.equal((await App.page.signIn("james.carter", "demo-james")).ok, true);
+  const reg = await registry();
+  const state = await runAction(reg, "get_portal_state");
+  assert.match(state.customer.budgetBillingAvailability, /past-due balance paid or on a payment arrangement/);
+  const bills = await runAction(reg, "get_bill_details");
+  assert.equal(bills.explanation.budgetBilling.note, state.customer.budgetBillingAvailability, "both tools give the same rule");
+});
+
+test("get_bill_details refuses when signed out", async () => {
+  App.page.signOut();
+  const reg = await registry();
+  const details = await runAction(reg, "get_bill_details");
+  assert.equal(details.ok, false);
+  assert.match(details.reason, /not signed in/);
 });
 
 test("a wrong password is refused on the page with a plain message", async () => {
@@ -141,6 +176,14 @@ test("a wrong password is refused on the page with a plain message", async () =>
   assert.equal(result.ok, false);
   assert.equal(result.reason, "invalid_credentials");
   assert.equal(App.page.customer, null);
+});
+
+test("a different signed-in customer is a different chat identity", () => {
+  assert.equal(AssistantMount.identityOf({ customer: null }), null);
+  const maria = AssistantMount.identityOf({ customer: { name: "Maria L.", account: "••2177" } });
+  const james = AssistantMount.identityOf({ customer: { name: "James C.", account: "••2208" } });
+  assert.notEqual(maria, james);
+  assert.equal(maria, AssistantMount.identityOf({ customer: { name: "Maria L.", account: "••2177" } }));
 });
 
 test("site.js has a greeting and no confirmation dialogs yet", () => {

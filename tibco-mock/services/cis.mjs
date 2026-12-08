@@ -3,6 +3,7 @@
 // detail. Hiding what the browser must not see is the API wrapper's job, not this one's.
 
 import { CUSTOMERS, DEMO_CREDENTIALS, findByAccount } from "../data/customers.mjs";
+import { buildBills, TARIFF } from "../data/billing.mjs";
 import { fail, ok } from "./envelope.mjs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -44,7 +45,7 @@ export function getAccountSummary(accountNumber, now = new Date()) {
     return fail("CIS", "GetAccountSummary", "2001", "Account not found.");
   }
   const { account } = customer;
-  const b = account.billing;
+  const b = billingTotals(customer, now);
   return ok("CIS", "GetAccountSummary", {
     customer: {
       customerId: customer.customerId,
@@ -60,14 +61,7 @@ export function getAccountSummary(accountNumber, now = new Date()) {
       rateName: account.rateName,
       premise: account.premise,
       meter: account.meter,
-      billing: {
-        currentBalanceCents: b.currentBalanceCents,
-        pastDueCents: b.pastDueCents,
-        dueDate: isoDate(b.dueInDays, now),
-        lastBillDate: isoDate(-b.lastBillIssuedDaysAgo, now),
-        lastPaymentCents: b.lastPaymentCents,
-        lastPaymentDate: isoDate(-b.lastPaymentDaysAgo, now),
-      },
+      billing: b,
       collections: {
         disconnectNotice: account.collections.disconnectNotice,
         disconnectDate: account.collections.disconnectInDays == null ? null : isoDate(account.collections.disconnectInDays, now),
@@ -75,5 +69,52 @@ export function getAccountSummary(accountNumber, now = new Date()) {
       programs: { ...account.programs },
       bankOnFile: { ...account.bankOnFile },
     },
+  });
+}
+
+/**
+ * Balance, due date and last payment, derived from the computed bills so the summary
+ * and the bill history always agree.
+ */
+function billingTotals(customer, now) {
+  const info = customer.account.billing;
+  const bills = buildBills(customer.account.accountNumber, info, now);
+  const latest = bills[bills.length - 1];
+  const previous = bills[bills.length - 2];
+  const pastDueCents = bills.filter((x) => x.status === "PAST_DUE").reduce((sum, x) => sum + x.totalCents, 0);
+  const lastPaymentCents = info.lastPayment === "PREVIOUS_BILL" ? previous.totalCents : info.lastPayment;
+  return {
+    currentBalanceCents: latest.totalCents + pastDueCents,
+    pastDueCents,
+    dueDate: latest.dueDate,
+    lastBillDate: latest.issueDate,
+    lastBillId: latest.billId,
+    lastPaymentCents,
+    lastPaymentDate: isoDate(-info.lastPaymentDaysAgo, now),
+  };
+}
+
+/**
+ * GetBillHistory: the last 13 bills, oldest first, with line items and degree days.
+ * @param {string} accountNumber
+ * @param {Date} [now]
+ */
+export function getBillHistory(accountNumber, now = new Date()) {
+  const customer = findByAccount(accountNumber);
+  if (!customer) {
+    return fail("CIS", "GetBillHistory", "2001", "Account not found.");
+  }
+  const bills = buildBills(accountNumber, customer.account.billing, now);
+  return ok("CIS", "GetBillHistory", {
+    accountNumber,
+    tariff: {
+      code: TARIFF.code,
+      name: TARIFF.name,
+      winterBlocks: TARIFF.winterBlocks,
+      summerBlocks: TARIFF.summerBlocks,
+      summerMonths: TARIFF.summerMonths,
+    },
+    programs: { ...customer.account.programs },
+    bills,
   });
 }
