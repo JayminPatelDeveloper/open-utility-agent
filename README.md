@@ -46,13 +46,14 @@ Stop with **Ctrl+C**.
   | `maria.lopez` | `demo-maria` | Smart meter, high winter bill |
   | `james.carter` | `demo-james` | Standard meter, two unpaid bills, disconnection scheduled |
   | `priya.shah` | `demo-priya` | Smart meter, AutoPay and paperless, moving soon |
-- **Assistant** (right column): open **⚙ AI model settings**, paste your Otari key, set
-  **Model** to `openai/gpt-oss-120b` under Advanced settings if it is not already, then
-  **Save and start**. Try: "What do I owe and when is it due?", "Why is my bill so high
+- **Assistant** (right column): works with no setup when the site's **free demo model** is on
+  (see below); the status line says so. To use your own key instead, open
+  **⚙ AI model settings**, paste your Otari key, set **Model** to `openai/gpt-oss-120b` under
+  Advanced settings if it is not already, then **Save and start**. Try: "What do I owe and when is it due?", "Why is my bill so high
   this month?" (as Maria), "Show me my usage for the last year as a chart", "I want to sign in",
   "Show me the Impact page", "Pay my past-due balance" (as James), "Can I spread my past-due
   balance over a few months?" (as James), "Turn on paperless billing", "I'm moving to 2210
-  Willow Bend Ct next month" (as Priya).
+  Willow Bend Ct next month" (as Priya), "My power is out" (as Maria, or signed out).
 - **Pay** and **programs**: pay the full balance, the past-due amount or another amount from
   the bank account on file, and turn AutoPay, paperless billing, budget billing or outage
   alerts on or off (on My account). Every change goes **review → confirm → receipt**, on the
@@ -76,7 +77,17 @@ Stop with **Ctrl+C**.
   Bend Ct (both smart), and James → 731 Quail Run Ave on a Saturday (field visits, deposit).
   Rules: `MOVE_RULES` in `tibco-mock/services/cis.mjs`; addresses: `tibco-mock/data/premises.mjs`.
   Dates follow the utility's local calendar (`tibco-mock/data/clock.mjs`, US Mountain time).
-- **Demo sandbox:** there is no database. Each visitor's payments, program changes, arrangements and moves live in
+- **Outages** (Outages page, or ask the assistant; no sign-in needed): the current outage
+  list, status for any address, and outage reports. A report checks, in order: downed or
+  sparking lines (emergency instructions, priority ticket); a known outage (linked to it,
+  no duplicate crew); the signed-in customer's **own smart meter** (if it has power: breaker
+  steps and no crew, a truck roll avoided; after "I checked my breaker", a crew request with
+  a possible service charge); otherwise a new ticket. Meters are checked only for their own
+  signed-in customer, never for an anonymous visitor. Try Maria (meter has power), James
+  (standard meter → new ticket; planned outage on his street), and signed out → 1105 Sage
+  Hill Dr (linked to outage OUT-2041 in Copper Creek). Data: `tibco-mock/data/outages.mjs`;
+  services: `tibco-mock/services/oms.mjs` (OMS + MDMS meter ping).
+- **Demo sandbox:** there is no database. Each visitor's payments, program changes, arrangements, moves and outage reports live in
   a ledger inside their signed session token; the wrapper sends it to the mock TIBCO with
   every call. Signing out (or a new sign-in) starts fresh.
 - **My bill** shows the latest bill, its charges, 13 bills of usage and why the bill changed
@@ -84,6 +95,35 @@ Stop with **Ctrl+C**.
   fictional tariff (RS-1), fictional weather and synthetic usage, computed relative to today.
   On `127.0.0.1` the runtime keeps the key in a cookie other local sites can read, so use a
   key with a low spending limit and select **Delete setup** when you are done.
+
+### Free demo model (no key for visitors)
+
+Visitors who have not set up their own AI key get the site's free demo model, so judges can
+try the assistant without signing up anywhere. The browser never sees the provider key:
+
+```
+browser runtime ──Bearer <guest token>──▶ /api/llm/chat/completions (SWVP wrapper)
+                                            ──Bearer OTARI_API_KEY──▶ Otari
+```
+
+- `GET /api/assistant/token` gives the page a signed guest token (6 hours). The page passes
+  it, the router `/api/llm` and the model to the runtime's `boot()` only when the visitor has
+  no saved key of their own (`web/site/site.js`, `AssistantMount.freeModel`).
+- The proxy (`web/wrapper/llm.mjs`) uses one fixed model (`openai/gpt-oss-120b`), caps each
+  reply at 2,048 tokens and each request at 300 KB, forwards only the fields the runtime
+  needs, and refuses calls whose system prompt is not this site's assistant. Netlify
+  rate-limits both functions per visitor IP (`rateLimit` in their config).
+- `agent-manifest.json` publishes it as the site's default router (`llm_router.base_url`, the
+  live `/api/llm`); `byok_router` stays Otari for visitors who bring their own key. This is the
+  spec's "site-provided default router and model with optional BYOK"
+  (`docs/worldwide_agentic_web_mvp_spec.md` in the agentic-web repo).
+- The real spending cap is the Otari wallet or limit on the key: keep its balance small.
+- **Turn it on locally:** create `web/.env.local` (git ignores it) with a line
+  `OTARI_API_KEY=` followed by your key, then restart `node scripts/dev.mjs`. It prints
+  `Free demo model → on`. Never commit the key or paste it anywhere else.
+- **Turn it on for the live site:** in Netlify, SWVP Web → Site configuration → Environment
+  variables, add `OTARI_API_KEY` (mark it secret), then redeploy. Optional: `LLM_MODEL`,
+  `LLM_MAX_TOKENS`, `OTARI_BASE_URL`; `LLM_FREE_MODEL=off` turns it off.
 
 Run the tests (in a second Git Bash window, from the same folder):
 
@@ -177,17 +217,20 @@ open-utility-agent/
 │  │  ├─ southwest_valley_power.network.json, agent-mcp.json, .well-known/, bridge/  (generated)
 │  │  └─ runtime/            Cognizant agentic-web runtime (copied unchanged)
 │  ├─ wrapper/               portable API wrapper: tibco-client, session (tokens + quotes), ledger, masking,
-│  │                         auth, account, billing, programs, payments, moves, health
+│  │                         auth, account, billing, programs, payments, moves, outages, llm, health
 │  ├─ netlify/functions/     thin handlers → wrapper (/api/health, /api/auth/login, /api/account/summary,
 │  │                         /api/bills, /api/payments[/quote], /api/programs[/quote],
-│  │                         /api/arrangements[/quote], /api/addresses, /api/moves[/quote])
+│  │                         /api/arrangements[/quote], /api/addresses, /api/moves[/quote],
+│  │                         /api/outages, /api/outages/status, /api/outages/report,
+│  │                         /api/assistant/token, /api/llm/chat/completions, /api/llm/models)
 │  └─ netlify.toml
 ├─ tibco-mock/               Netlify site #2 (base directory: tibco-mock)
-│  ├─ data/                  synthetic customers, addresses, fictional tariff, weather, usage, clock
-│  ├─ services/              mock ESB operations (ping, CIS, GIS) + service-key check
+│  ├─ data/                  synthetic customers, addresses, outages, fictional tariff, weather, usage, clock
+│  ├─ services/              mock ESB operations (ping, CIS, GIS, OMS + MDMS) + service-key check
 │  ├─ netlify/functions/     thin handlers (/esb/ping, /esb/cis/authenticate, /esb/cis/accounts/:n/summary,
 │  │                         …/bills, …/payments[/quote], …/programs[/quote], …/arrangements[/quote],
-│  │                         …/moves[/quote], /esb/gis/premises/search)
+│  │                         …/moves[/quote], /esb/gis/premises/search, /esb/oms/outages,
+│  │                         /esb/oms/status, /esb/oms/outage-reports)
 │  ├─ public/                info page
 │  └─ netlify.toml
 ├─ scripts/dev.mjs           local server for both tiers (no installs)

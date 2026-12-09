@@ -220,3 +220,11 @@ body > dialog.assistant-review summary { cursor: pointer; color: var(--muted); }
 .move-steps li.field { border-left-color: #c58a12; }
 .move-steps p { margin: 4px 0 0; }
 .meter-tag { display: inline-block; font-size: 13px; padding: 1px 8px; border-radius: 999px; background: #eef3f4; color: var(--ink); }
+
+/* Outages */
+.emergency { background: #fff4e5; border: 1px solid #f0b45a; border-radius: 8px; padding: 10px 14px; }
+.outage-item { border-left: 4px solid var(--line); padding: 6px 12px; margin: 8px 0; }
+.outage-item.active { border-left-color: #c0392b; }
+.outage-item.planned { border-left-color: #c58a12; }
+.outage-item p { margin: 4px 0 0; }
+#outage-own-row button { margin-bottom: 6px; }

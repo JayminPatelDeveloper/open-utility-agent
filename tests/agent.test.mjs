@@ -78,8 +78,8 @@ test("signed out: the state says so and offers the sign-in form", async () => {
   assert.equal(state.signedIn, false);
   assert.equal(state.customer, null);
   assert.match(state.signIn, /Never ask for a username or password/);
-  assert.ok(state.comingSoon.some((s) => /outage/.test(s)));
-  assert.ok(!state.comingSoon.some((s) => /arrangement|stopping|transferring/.test(s)), "arrangements and moves are available now");
+  assert.ok(state.comingSoon.some((s) => /photo/.test(s)));
+  assert.ok(!state.comingSoon.some((s) => /arrangement|stopping|transferring|outage/.test(s)), "arrangements, moves and outages are available now");
 });
 
 test("the front agent reads state through the runtime, within the call budget", async (t) => {
@@ -113,7 +113,7 @@ test("go_to_section shows a section; the page refuses an unknown one", async () 
   const result = await runAction(reg, "go_to_section", { section: "impact" });
   assert.deepEqual(result, { ok: true, currentSection: "impact" });
   assert.equal(App.page.section, "impact");
-  const refused = App.page.goTo("outages");
+  const refused = App.page.goTo("billing-history");
   assert.equal(refused.ok, false);
   assert.equal(App.page.section, "impact", "a refused call changes nothing");
 });
@@ -191,7 +191,7 @@ test("site.js has a greeting and a dialog for each irreversible action", async (
   assert.ok(AssistantMount.GREETING.length > 20);
   const reg = await registry();
   const irreversible = reg.catalog({ base: BASE, network: NETWORK }).filter((e) => e.effect === "irreversible").map((e) => e.name).sort();
-  assert.deepEqual(irreversible, ["pay_bill", "request_move", "set_program", "set_up_payment_arrangement"]);
+  assert.deepEqual(irreversible, ["pay_bill", "report_outage", "request_move", "set_program", "set_up_payment_arrangement"]);
   assert.deepEqual(Object.keys(AssistantMount.DIALOGS).sort(), irreversible);
 });
 
@@ -373,4 +373,54 @@ test("request_move: occupied, out-of-area and second moves are refused without a
   assert.match(taken.shown.refusal, /active under another customer/);
   const away = await runConfirmed(reg, "request_move", { type: "transfer", moveDate, newAddressId: "X-0018" }, true);
   assert.match(away.shown.refusal, /outside the Southwest Valley Power service area/);
+});
+
+test("get_outage_status and report_outage: Maria's meter has power, so breaker steps and no crew", async () => {
+  App.page.signOut();
+  assert.equal((await App.page.signIn("maria.lopez", "demo-maria")).ok, true);
+  const reg = await registry();
+  const status = await runAction(reg, "get_outage_status", {});
+  assert.equal(status.address, "1420 Cedar Ln, Sunvale");
+  assert.equal(status.yourAddress, true);
+  assert.equal(status.activeOutage, null);
+  assert.equal(status.allActiveOutages[0].outageId, "OUT-2041");
+  assert.equal(App.page.section, "outages");
+
+  const { shown, receipt } = await runConfirmed(reg, "report_outage", {}, true);
+  assert.equal(shown.title, "Report this outage?");
+  assert.equal(shown.details.Address, "1420 Cedar Ln, Sunvale");
+  assert.match(shown.details["What happens"], /check your smart meter first/);
+  assert.equal(receipt.status, "succeeded");
+  assert.equal(receipt.result.report.outcome, "meter_has_power");
+  assert.equal(receipt.result.report.crewSent, false);
+  assert.equal(App.page.impact.totals().truckRolls, 1);
+  assert.match(receipt.result.nextForAssistant, /call website_report_outage again right away with breakerChecked true/);
+  assert.match(receipt.result.nextForAssistant, /give report\.nextSteps as written/);
+  const after = await runAction(reg, "get_outage_status", {});
+  assert.match(after.nextForAssistant, /breakerChecked true/, "the next step is there in a later turn too");
+
+  const second = await runConfirmed(reg, "report_outage", { breakerChecked: true }, true);
+  assert.equal(second.receipt.result.report.outcome, "customer_side");
+  assert.match(second.shown.details.Breaker, /Checked/);
+});
+
+test("report_outage while signed out: Copper Creek links to the known outage; a hazard goes first", async () => {
+  App.page.signOut();
+  const reg = await registry();
+  const [found] = await reg.execute(reg.prepare({ kind: "action", action: reg.catalog({ base: BASE, network: NETWORK }).find((e) => e.name === "find_service_address").ref, arguments: { query: "sage hill" } }), async () => true);
+  const id = found.result.matches[0].addressId;
+  const status = await runAction(reg, "get_outage_status", { addressId: id });
+  assert.equal(status.activeOutage.outageId, "OUT-2041");
+
+  const merged = await runConfirmed(reg, "report_outage", { addressId: id }, true);
+  assert.match(merged.shown.details["What happens"], /linked to outage OUT-2041/);
+  assert.equal(merged.receipt.result.report.outcome, "merged");
+
+  const hazard = await runConfirmed(reg, "report_outage", { addressId: id, hazard: true }, true);
+  assert.equal(hazard.shown.details.Hazard, "Downed or sparking lines");
+  assert.equal(hazard.receipt.result.report.outcome, "hazard");
+  assert.equal(App.page.impact.totals().tasks, 2, "signed-out reports still count on the Impact page");
+
+  const noAddress = await runConfirmed(reg, "report_outage", {}, true);
+  assert.match(noAddress.shown.refusal, /sign in/);
 });

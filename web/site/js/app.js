@@ -14,6 +14,7 @@ const SECTIONS = Object.freeze({
   bill: "My bill",
   pay: "Pay",
   move: "Move",
+  outages: "Outages",
   impact: "Impact",
 });
 
@@ -27,7 +28,7 @@ export const PROGRAMS = Object.freeze({
 const PROGRAM_KEYS = Object.freeze({ autopay: "autopay", paperless: "paperless", budget_billing: "budgetBilling", outage_alerts: "outageAlerts" });
 
 const COMING_SOON = Object.freeze([
-  "outage status and outage reporting",
+  "photo reports of streetlight and tree hazards",
   "starting service for a brand-new customer (it needs an identity check)",
 ]);
 
@@ -68,6 +69,10 @@ class PortalPage {
     this.pending = null;        // the quote the visitor is reviewing
     this.lastReceipt = null;    // the latest receipt, shown on the page
     this.addressSearch = null;  // { query, matches, message } from the Move page or the agent
+    this.outageSearch = null;   // the same, for the Outages page
+    this.outages = null;        // the public outage list
+    this.outageStatus = null;   // status for the address being checked
+    this.localActivity = [];    // tasks done while signed out (outage reports), for the Impact page
     this.impact = new ImpactModel();
     this.listeners = new Set();
   }
@@ -75,7 +80,7 @@ class PortalPage {
   /** Stores a fresh account summary and the session's completed tasks. */
   setCustomer(customer) {
     this.customer = customer;
-    this.impact.setEvents(customer?.activity ?? []);
+    this.impact.setEvents([...(customer?.activity ?? []), ...this.localActivity]);
   }
 
   /** Section ids the page offers today. */
@@ -117,8 +122,8 @@ class PortalPage {
         ? null
         : "The visitor is not signed in. Only the visitor can sign in, with the Sign in form at the top of this page. Never ask for a username or password in chat.",
       availableNow: signedIn
-        ? ["account summary: balance, due date, past-due amount, meter type, rate plan, programs", "bill details, 13 months of usage and why the latest bill changed", "paying the bill from the bank account on file", "turning AutoPay, paperless billing, budget billing and outage alerts on or off", "a payment arrangement that spreads a past-due balance over a few months (see arrangementOptions)", "moving: transfer service to a new address in our service area, or stop service (dates within moveDates; see scheduledMove)", "the Impact page"]
-        : ["looking up whether a service address is in our area", "the Impact page", "signing in on the page to see an account summary"],
+        ? ["account summary: balance, due date, past-due amount, meter type, rate plan, programs", "bill details, 13 months of usage and why the latest bill changed", "paying the bill from the bank account on file", "turning AutoPay, paperless billing, budget billing and outage alerts on or off", "a payment arrangement that spreads a past-due balance over a few months (see arrangementOptions)", "moving: transfer service to a new address in our service area, or stop service (dates within moveDates; see scheduledMove)", "outages: the current outage list, outage status for an address, and reporting an outage (their own address by default, with a smart meter check)", "the Impact page"]
+        : ["outages: the current outage list, outage status for any address in our area, and reporting an outage at an address", "looking up whether a service address is in our area", "the Impact page", "signing in on the page to see an account summary"],
       comingSoon: [...COMING_SOON],
       contact: { ...CONTACT },
     };
@@ -338,6 +343,86 @@ class PortalPage {
     return this.commitPending("moves");
   }
 
+  /** Loads the public outage list. */
+  async loadOutages() {
+    const result = await ApiClient.outages();
+    this.outages = result.ok ? { active: result.active, planned: result.planned, checkedAt: result.checkedAt } : { error: result.message || "The outage list is not available." };
+    this.notify();
+    return result.ok ? { ok: true, active: structuredClone(result.active), planned: structuredClone(result.planned) } : { ok: false, reason: this.outages.error };
+  }
+
+  /** Looks up addresses for the Outages page (public). */
+  async findOutageAddress(query) {
+    const result = await ApiClient.addresses(query);
+    this.outageSearch = { query, matches: result.ok ? result.matches : [], message: result.ok ? null : result.message || "The address search is not available." };
+    this.notify();
+    return result.ok ? { ok: true, matches: structuredClone(result.matches) } : { ok: false, reason: this.outageSearch.message };
+  }
+
+  /**
+   * Outage status for an address: known outage, planned work and any earlier report.
+   * @param {string} [addressId] From find_service_address; empty means the signed-in
+   *   visitor's own address.
+   */
+  async getOutageStatus(addressId) {
+    if (!addressId && !this.customer) {
+      return { ok: false, reason: "Give an address (search for it first), or sign in on the page to use your own address." };
+    }
+    const result = await ApiClient.outageStatus(addressId ?? "");
+    if (!result.ok) return { ok: false, reason: result.message || "The outage status is not available." };
+    const { ok, ...status } = result;
+    this.outageStatus = status;
+    this.notify();
+    if (!this.outages) await this.loadOutages();
+    return { ok: true, ...structuredClone(status) };
+  }
+
+  /**
+   * Reviews an outage report with no side effects: the address, its status and what
+   * will happen when it is sent.
+   */
+  async reviewOutageReport(addressId, hazard = false, breakerChecked = false) {
+    const status = await this.getOutageStatus(addressId);
+    if (!status.ok) return status;
+    if (!status.hasService) return { ok: false, reason: `There is no active service at ${status.address}, so there is nothing to restore there.` };
+    let next;
+    if (hazard) next = "An emergency crew is sent. Stay at least 35 feet away from the lines and call 911 if anyone is in danger.";
+    else if (status.activeOutage) next = `Your report is linked to outage ${status.activeOutage.outageId}; no separate crew is needed.`;
+    else if (status.yourAddress && status.meter === "Smart meter" && !breakerChecked) next = "We check your smart meter first. If it has power, we will help you check your breaker instead of sending a crew.";
+    else next = "A ticket is created and a crew assesses it.";
+    const review = { address: status.address, summary: status.summary, hazard: Boolean(hazard), breakerChecked: Boolean(breakerChecked), whatHappens: next };
+    this.pending = { kind: "outage", addressId: status.addressId, ownAddress: status.yourAddress, hazard: Boolean(hazard), breakerChecked: Boolean(breakerChecked), requestId: (globalThis.crypto?.randomUUID?.() ?? `r-${Date.now()}-${Math.random().toString(36).slice(2)}`), quote: review };
+    this.notify();
+    return { ok: true, quote: structuredClone(review) };
+  }
+
+  /** Sends the outage report after a review of the same request (reviewOutageReport). */
+  async reportOutage(addressId, hazard = false, breakerChecked = false) {
+    const p = this.pending;
+    if (!p || p.kind !== "outage" || (addressId && p.addressId !== addressId) || p.hazard !== Boolean(hazard) || p.breakerChecked !== Boolean(breakerChecked)) {
+      return { ok: false, reason: "Review the outage report first, so the visitor sees the address and what will happen." };
+    }
+    const result = await ApiClient.reportOutage({ addressId: p.addressId, hazard: p.hazard, breakerChecked: p.breakerChecked, requestId: p.requestId });
+    this.pending = null;
+    if (!result.ok) {
+      this.notify();
+      return { ok: false, reason: result.message || "The report could not be sent." };
+    }
+    if (result.customer) this.setCustomer(result.customer);
+    else if (result.impact && !this.customer) {
+      this.localActivity.push({ date: new Date().toISOString().slice(0, 10), confirmation: result.report.reference, ...result.impact });
+      this.setCustomer(null);
+    }
+    this.lastReceipt = { kind: "outages", ...result.report };
+    const status = await ApiClient.outageStatus(p.addressId);
+    if (status.ok) {
+      const { ok, ...s } = status;
+      this.outageStatus = s;
+    }
+    this.notify();
+    return { ok: true, report: structuredClone(result.report), impact: result.impact ? result.impact.label : null };
+  }
+
   /** Hides the latest receipt. */
   clearReceipt() {
     this.lastReceipt = null;
@@ -374,6 +459,10 @@ class PortalPage {
     this.pending = null;
     this.lastReceipt = null;
     this.addressSearch = null;
+    this.outageSearch = null;
+    this.outageStatus = null;
+    this.localActivity = [];
+    this.impact.setEvents([]);
     if (["account", "bill", "pay", "move"].includes(this.section)) this.section = "home";
     this.notify();
     return { ok: true };

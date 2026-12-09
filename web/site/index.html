@@ -26,8 +26,8 @@
         <a href="#/bill" data-nav="bill">My bill</a>
         <a href="#/pay" data-nav="pay">Pay</a>
         <a href="#/move" data-nav="move">Move</a>
+        <a href="#/outages" data-nav="outages">Outages</a>
         <a href="#/impact" data-nav="impact">Impact</a>
-        <span class="soon" title="Coming in the next build piece">Outages</span>
       </nav>
       <div class="auth">
         <div id="auth-signed-out">
@@ -72,13 +72,14 @@
       <section id="view-home" aria-labelledby="home-title">
         <div class="hero">
           <h1 id="home-title">Power your day. Manage your service in one place.</h1>
-          <p>See your bill, pay it, set up a payment arrangement, manage programs and move your service, on the page or with our assistant. Outages are coming soon.</p>
+          <p>See your bill, pay it, set up a payment arrangement, manage programs, move your service and check or report outages, on the page or with our assistant.</p>
         </div>
         <div class="tiles">
           <a class="tile" href="#/account"><strong>My account</strong><span>Balance, due date, meter and programs</span></a>
           <a class="tile" href="#/bill"><strong>My bill</strong><span>Usage, charges and why your bill changed</span></a>
           <a class="tile" href="#/pay"><strong>Pay</strong><span>Pay today or spread a past-due balance over a few months</span></a>
           <a class="tile" href="#/move"><strong>Move</strong><span>Move your service or stop it; smart meters switch remotely</span></a>
+          <a class="tile" href="#/outages"><strong>Outages</strong><span>Current outages, check an address, report one; no sign-in needed</span></a>
           <a class="tile" href="#/impact"><strong>Impact</strong><span>Calls and truck rolls self-service avoids</span></a>
         </div>
         <section class="card" aria-labelledby="status-title">
@@ -323,6 +324,56 @@
             <button id="move-done" type="button">Done</button>
           </section>
         </div>
+      </section>
+
+      <section id="view-outages" aria-labelledby="outages-title" hidden>
+        <h1 id="outages-title">Outages</h1>
+        <p class="emergency" role="note"><strong>See a downed or sparking line?</strong> Stay at least 35 feet away and keep others away. Call 911 if anyone is in danger, then 1-800-555-0199 (fictional, 24/7).</p>
+        <section class="card" aria-labelledby="outage-list-title">
+          <h2 id="outage-list-title">Current outages</h2>
+          <div id="outage-list"><p class="muted">Loading…</p></div>
+        </section>
+        <section id="outage-check-card" class="card" aria-labelledby="outage-check-title">
+          <h2 id="outage-check-title">Check or report an address</h2>
+          <p id="outage-own-row" hidden><button id="outage-use-mine" type="button"></button></p>
+          <label for="outage-address">Address</label>
+          <div class="row search-row">
+            <input id="outage-address" type="search" autocomplete="off" placeholder="Street number and name, such as 1105 Sage Hill">
+            <button id="outage-search" type="button">Find</button>
+          </div>
+          <fieldset id="outage-matches" class="choices" hidden>
+            <legend class="sr-only">Matching addresses</legend>
+          </fieldset>
+          <p id="outage-error" class="error" role="alert"></p>
+          <p class="muted small">No sign-in needed. Signed-in customers can use their own address; we check a smart meter only for its own customer.</p>
+        </section>
+        <section id="outage-status-card" class="card" aria-labelledby="outage-status-title" hidden>
+          <h2 id="outage-status-title">Status</h2>
+          <p id="outage-status-summary"></p>
+          <dl class="facts" id="outage-status-facts"></dl>
+          <p id="outage-your-report" class="note"></p>
+          <form id="outage-report-form" novalidate>
+            <label class="choice"><input type="checkbox" id="outage-hazard"> <span>I see downed or sparking lines</span></label>
+            <label class="choice" id="outage-breaker-row" hidden><input type="checkbox" id="outage-breaker"> <span>I checked my main breaker and still have no power</span></label>
+            <button id="outage-report-btn" type="submit" class="primary">Report an outage here</button>
+          </form>
+        </section>
+        <section id="outage-review" class="card review" aria-labelledby="outage-review-title" hidden>
+          <h2 id="outage-review-title">Review your report</h2>
+          <dl class="facts" id="outage-review-facts"></dl>
+          <p id="outage-review-next" class="note"></p>
+          <div class="row">
+            <button id="outage-confirm" type="button" class="primary">Send report</button>
+            <button id="outage-change" type="button" class="link-button">Change</button>
+          </div>
+        </section>
+        <section id="outage-receipt" class="card receipt-card" aria-labelledby="outage-receipt-title" role="status" hidden>
+          <h2 id="outage-receipt-title"></h2>
+          <p id="outage-receipt-message"></p>
+          <ol id="outage-receipt-steps"></ol>
+          <dl class="facts" id="outage-receipt-facts"></dl>
+          <button id="outage-done" type="button">Done</button>
+        </section>
       </section>
 
       <section id="view-impact" aria-labelledby="impact-title" hidden>

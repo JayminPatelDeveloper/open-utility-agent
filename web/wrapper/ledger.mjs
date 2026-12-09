@@ -63,13 +63,23 @@ export function impactOf(entry, result) {
       disconnects: 0,
     };
   }
+  if (entry.t === "OUT") {
+    const labels = {
+      HAZARD: `Emergency hazard report ${entry.id}`,
+      MERGED: `Outage report ${entry.id}, linked to a known outage`,
+      METER_HAS_POWER: "Outage check: meter has power, no crew needed",
+      CUSTOMER_SIDE: `Outage report ${entry.id} after a breaker check`,
+      NEW: `Outage report ${entry.id}`,
+    };
+    return { task: "outage_report", label: labels[entry.o] ?? "Outage report", truckRolls: entry.o === "METER_HAS_POWER" ? 1 : 0, paperBills: 0, disconnects: 0 };
+  }
   return { task: "other", label: "Self-service task", truckRolls: 0, paperBills: 0, disconnects: 0 };
 }
 
 /** The session's completed tasks, newest last, for the Impact panel and receipts. */
 export function activityOf(ledger) {
   return ledger.map((e) => ({
-    date: e.d,
+    date: e.d ?? String(e.at ?? "").slice(0, 10),
     confirmation: e.id,
     ...(e.im ?? impactOf(e, {})),
   }));

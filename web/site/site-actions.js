@@ -27,6 +27,8 @@ class SiteActions {
     actions.register(SiteActions.setUpArrangementAction());
     actions.register(SiteActions.findAddressAction());
     actions.register(SiteActions.requestMoveAction());
+    actions.register(SiteActions.outageStatusAction());
+    actions.register(SiteActions.reportOutageAction());
   }
 
   /**
@@ -36,7 +38,7 @@ class SiteActions {
   static readStateAction() {
     return {
       name: "get_portal_state",
-      description: "Read the portal's current state: whether the visitor is signed in, their account summary (balance, due date, past-due amount, disconnection notice, meter, rate plan, programs, payment method), the section on screen, what the site offers now and what is coming soon, and contact numbers. Call it before answering about the account or the site, and again in each turn that needs it: the visitor can also use the page. For a bill, usage or budget billing question, call website_get_bill_details instead.",
+      description: "Read the portal state: sign-in, the masked account summary (balance, due date, past due, disconnection notice, meter, programs, arrangement options, scheduled move, move dates), the section on screen, what the site offers and contact numbers. Call it in each turn that needs account facts.",
       effect: "read",
       inputSchema: {
         type: "object",
@@ -59,7 +61,7 @@ class SiteActions {
   static billDetailsAction() {
     return {
       name: "get_bill_details",
-      description: "Read the signed-in visitor's latest bill (period, days, kWh, amount, due date, charges), the previous bill, 13 bills of usage history and the site's explanation of why the bill changed (drivers with estimated effects, comparison with last year, budget billing estimate, tips). Call it for any question about a bill, usage, budget billing or why a bill went up or down, again in each turn that needs it: the signed-in customer can change. Returns ok false when the visitor is not signed in.",
+      description: "Read the signed-in visitor's latest and previous bill, 13 bills of usage and why the bill changed (drivers, last year, budget billing estimate, tips). Call it in each turn with a bill, usage or budget billing question.",
       effect: "read",
       inputSchema: {
         type: "object",
@@ -81,7 +83,7 @@ class SiteActions {
   static goToSectionAction() {
     return {
       name: "go_to_section",
-      description: "Show a section of this page, such as the account summary, the bill or the Impact page, when the visitor asks to see it. Returns the section now on screen, or ok false with a reason.",
+      description: "Show a section of this page when the visitor asks to see it. Returns the section on screen, or ok false with a reason.",
       effect: "write",
       inputSchema: {
         type: "object",
@@ -91,7 +93,7 @@ class SiteActions {
           section: {
             type: "string",
             enum: App.page.sectionIds(),
-            description: "home, account, bill, pay or impact.",
+            description: "home, account, bill, pay, move, outages or impact.",
           },
         },
       },
@@ -110,7 +112,7 @@ class SiteActions {
   static openSignInAction() {
     return {
       name: "open_sign_in",
-      description: "Open the sign-in form at the top of the page when the visitor wants to sign in or asks about their account while signed out. The visitor types their own username and password there; you never see or ask for them. Returns ok, or ok false if they are already signed in.",
+      description: "Open the page's sign-in form. Only the visitor types their username and password there; you never see them.",
       effect: "write",
       inputSchema: {
         type: "object",
@@ -133,7 +135,7 @@ class SiteActions {
   static payBillAction() {
     return {
       name: "pay_bill",
-      description: "Pay the signed-in visitor's bill today from the bank account on file. Use the amount the visitor chose: the full balance or the past-due amount from website_get_portal_state, or an amount they named. If they did not say how much, ask once. The browser shows the visitor the amount, account and new balance to confirm. Returns the receipt with a confirmation number, or ok false with the site's reason.",
+      description: "Pay the signed-in visitor's bill today from the bank account on file. The browser shows the amount to confirm. Returns the receipt, or ok false with the site's reason.",
       effect: "irreversible",
       inputSchema: {
         type: "object",
@@ -163,7 +165,7 @@ class SiteActions {
   static setProgramAction() {
     return {
       name: "set_program",
-      description: "Turn AutoPay, paperless billing, budget billing or outage alerts on or off for the signed-in visitor, when they ask. The browser shows the visitor the terms (such as the budget amount or the first AutoPay date) to confirm. Returns the confirmation number, or ok false with the site's reason (for example, budget billing needs no past-due balance).",
+      description: "Turn AutoPay, paperless billing, budget billing or outage alerts on or off. The browser shows the terms to confirm. Returns the confirmation, or ok false with the site's reason.",
       effect: "irreversible",
       inputSchema: {
         type: "object",
@@ -197,7 +199,7 @@ class SiteActions {
   static setUpArrangementAction() {
     return {
       name: "set_up_payment_arrangement",
-      description: "Set up a payment arrangement for the signed-in visitor's past-due balance: a down payment today from the bank account on file, and the rest in equal installments added to their next bills. Use only when website_get_portal_state shows arrangementOptions.available true, with a number of months from its choices; if the visitor did not say how many months, show the choices and ask once. The browser shows the visitor the down payment and installment schedule to confirm. Returns the confirmation number, or ok false with the site's reason.",
+      description: "Spread the past-due balance: a down payment today and equal installments on the next bills. The browser shows the schedule to confirm. Returns the confirmation, or ok false with the site's reason.",
       effect: "irreversible",
       inputSchema: {
         type: "object",
@@ -208,7 +210,7 @@ class SiteActions {
             type: "integer",
             minimum: 1,
             maximum: 12,
-            description: "Number of months, one of arrangementOptions.choices.",
+            description: "One of arrangementOptions.choices.",
           },
         },
       },
@@ -225,14 +227,14 @@ class SiteActions {
   static findAddressAction() {
     return {
       name: "find_service_address",
-      description: "Look up a service address in Southwest Valley Power's directory. Returns up to 5 matches, each with an addressId, the address, the meter type and whether it is available for a move-in, with a note. Use it before a move to get the addressId of the new address. It needs no sign-in.",
+      description: "Look up a service address (no sign-in needed). Returns up to 5 matches with addressId, meter type and whether it is available for a move-in.",
       effect: "read",
       inputSchema: {
         type: "object",
         additionalProperties: false,
         required: ["query"],
         properties: {
-          query: { type: "string", minLength: 3, maxLength: 80, description: "Street number and name as the visitor gave it, such as 2210 Willow Bend." },
+          query: { type: "string", minLength: 3, maxLength: 80, description: "Street number and name, such as 2210 Willow Bend." },
         },
       },
       execute: SiteActions.findAddress,
@@ -251,16 +253,16 @@ class SiteActions {
   static requestMoveAction() {
     return {
       name: "request_move",
-      description: "Schedule a move for the signed-in visitor: transfer service to a new address in our area (stop at the current address and start at the new one on the same date), or stop service. moveDate must be within customer.moveDates. For a transfer, newAddressId comes from website_find_service_address and must be available for a move-in. The browser shows the visitor the details to confirm. Returns the service order number, or ok false with the site's reason.",
+      description: "Schedule a move: transfer (stop here, start at newAddressId on moveDate) or stop. The browser shows each address's meter handling, the final bill and any deposit to confirm. Returns the service order number, or ok false with the site's reason.",
       effect: "irreversible",
       inputSchema: {
         type: "object",
         additionalProperties: false,
         required: ["type", "moveDate"],
         properties: {
-          type: { type: "string", enum: ["transfer", "stop"], description: "transfer = moving within our service area; stop = leaving it." },
-          moveDate: { type: "string", minLength: 10, maxLength: 10, description: "Date as YYYY-MM-DD." },
-          newAddressId: { type: "string", description: "For a transfer: the addressId from website_find_service_address." },
+          type: { type: "string", enum: ["transfer", "stop"], description: "transfer: moving within our area; stop: leaving it." },
+          moveDate: { type: "string", minLength: 10, maxLength: 10, description: "YYYY-MM-DD within moveDates." },
+          newAddressId: { type: "string", description: "For a transfer: addressId from website_find_service_address." },
         },
       },
       execute: SiteActions.requestMove,
@@ -270,6 +272,81 @@ class SiteActions {
   /** Schedule the move through the page's own operation. */
   static requestMove(args) {
     return App.page.requestMove(args.type, args.moveDate, args.newAddressId);
+  }
+
+  /** Read: outage status for an address, plus the current outage list. No sign-in needed. */
+  static outageStatusAction() {
+    return {
+      name: "get_outage_status",
+      description: "Outage status for an address, or for the signed-in visitor's home when addressId is left out: known outage with crew and restoration time, planned outages, an earlier report. Also lists all current outages. Needs no sign-in with an address.",
+      effect: "read",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          addressId: { type: "string", description: "From website_find_service_address; leave out for the visitor's home." },
+        },
+      },
+      execute: SiteActions.outageStatus,
+    };
+  }
+
+  /** Check outage status through the page's own operations, and show the Outages section. */
+  static async outageStatus(args) {
+    App.page.goTo("outages");
+    const status = await App.page.getOutageStatus(args.addressId);
+    if (!status.ok) return status;
+    const list = App.page.outages ?? {};
+    const result = { ...status, allActiveOutages: list.active ?? [], allPlannedOutages: list.planned ?? [] };
+    if (status.yourReport?.outcome === "meter_has_power") {
+      result.nextForAssistant = SiteActions.outageGuidance("meter_has_power");
+    }
+    return result;
+  }
+
+  /**
+   * Irreversible: report an outage. The browser shows the visitor the address and what
+   * will happen first.
+   */
+  static reportOutageAction() {
+    return {
+      name: "report_outage",
+      description: "Report an outage at an address with service; leave addressId out for the signed-in visitor's home, whose smart meter is checked first. Call it with breakerChecked true when the visitor says they checked their breaker and still have no power. The browser shows the details to confirm. Returns the reference and next steps, or ok false with the site's reason.",
+      effect: "irreversible",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          addressId: { type: "string", description: "From website_find_service_address; leave out for the visitor's home." },
+          hazard: { type: "boolean", description: "True for downed, sparking or damaged lines." },
+          breakerChecked: { type: "boolean", description: "True only after the visitor checked their main breaker following a meter-has-power result." },
+        },
+      },
+      execute: SiteActions.reportOutage,
+    };
+  }
+
+  /** Send the report through the page's own operation. */
+  static async reportOutage(args) {
+    const result = await App.page.reportOutage(App.page.pending?.addressId ?? args.addressId, Boolean(args.hazard), Boolean(args.breakerChecked));
+    if (result.ok) result.nextForAssistant = SiteActions.outageGuidance(result.report.outcome);
+    return result;
+  }
+
+  /**
+   * What the assistant does after an outage result. This model follows a tool result more
+   * reliably than its instructions, so the next step travels with the result.
+   */
+  static outageGuidance(outcome) {
+    const common = " Do not add advice of your own, and do not mention downed lines unless the visitor did.";
+    const byOutcome = {
+      meter_has_power: "Tell the visitor their meter has power and give report.nextSteps as written." + common + " When the visitor says they checked the main breaker and the power is still out, call website_report_outage again right away with breakerChecked true; do not ask first, the browser asks them to confirm.",
+      customer_side: "Give the reference and report.message: a crew will check the connection at the meter, and a service charge may apply if the problem is inside the home." + common,
+      merged: "Give the known outage's cause, crew status and estimated restoration from report.linkedOutage, and say no separate crew is needed." + common,
+      new: "Give the reference and report.message." + common,
+      hazard: "Repeat report.message, starting with the emergency instructions, and give the reference.",
+    };
+    return byOutcome[outcome] ?? "Give the reference and report.message.";
   }
 }
 

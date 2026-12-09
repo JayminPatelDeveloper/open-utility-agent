@@ -81,7 +81,15 @@ async function toWebRequest(req, origin) {
 async function sendWebResponse(res, response) {
   res.statusCode = response.status;
   response.headers.forEach((v, k) => res.setHeader(k, v));
-  res.end(Buffer.from(await response.arrayBuffer()));
+  if (!response.body) return res.end();
+  // Stream the body, so model answers (server-sent events) arrive as they are written.
+  const reader = response.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    res.write(Buffer.from(value));
+  }
+  res.end();
 }
 
 // Same headers as web/site/_headers on Netlify: other agent sites may read the public
@@ -138,7 +146,8 @@ async function startSite({ label, siteDir, publish, port, host }) {
 
 /**
  * Starts both tiers. Used by `node scripts/dev.mjs` and by the end-to-end test.
- * @param {{webPort?: number, tibcoPort?: number, host?: string, quiet?: boolean}} [opts]
+ * @param {{webPort?: number, tibcoPort?: number, host?: string, quiet?: boolean, env?: object}} [opts]
+ *   env: settings applied last, so tests can point the free model at a fake provider.
  */
 export async function startDev(opts = {}) {
   const host = opts.host ?? "127.0.0.1";
@@ -153,7 +162,7 @@ export async function startDev(opts = {}) {
     TIBCO_SERVICE_KEY: key,
     TIBCO_BASE_URL: webEnv.TIBCO_BASE_URL || `http://${host}:${tibcoPort}`,
     SESSION_SECRET: webEnv.SESSION_SECRET || process.env.SESSION_SECRET || randomBytes(32).toString("hex"),
-  });
+  }, opts.env ?? {});
 
   const tibco = await startSite({ label: "tibco-mock", siteDir: path.join(ROOT, "tibco-mock"), publish: "public", port: tibcoPort, host });
   const web = await startSite({ label: "web", siteDir: path.join(ROOT, "web"), publish: "site", port: webPort, host });
@@ -161,6 +170,9 @@ export async function startDev(opts = {}) {
   if (!opts.quiet) {
     console.log(`SWVP Web + API wrapper → ${web.origin}   (functions: ${web.routes.join(", ")})`);
     console.log(`Mock TIBCO             → ${tibco.origin}   (functions: ${tibco.routes.join(", ")})`);
+    console.log(process.env.OTARI_API_KEY
+      ? `Free demo model        → on (${process.env.LLM_MODEL || "openai/gpt-oss-120b"}; key from web/.env.local or your shell)`
+      : "Free demo model        → off (add OTARI_API_KEY to web/.env.local to turn it on)");
     console.log("Press Ctrl+C to stop.");
   }
   return {

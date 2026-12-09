@@ -17,12 +17,13 @@
         "Pay my past-due balance.",
         "Turn on paperless billing.",
         "I'm moving to 2210 Willow Bend Ct next month.",
-        "Can I spread my past-due balance over a few months?"
+        "Can I spread my past-due balance over a few months?",
+        "My power is out."
       ]
     }
   ],
   "llm_router": {
-    "base_url": "https://api.otari.ai/api/v1",
+    "base_url": "https://southwest-valley-power.netlify.app/api/llm",
     "mock": false,
     "byok_router": "https://api.otari.ai/api/v1"
   },
@@ -81,7 +82,9 @@
       "set_program",
       "set_up_payment_arrangement",
       "find_service_address",
-      "request_move"
+      "request_move",
+      "get_outage_status",
+      "report_outage"
     ]
   }
 }

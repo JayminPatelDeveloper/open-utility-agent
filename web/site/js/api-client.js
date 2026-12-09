@@ -83,6 +83,24 @@ export class ApiClient {
     return result;
   }
 
+  /** Public list of active and planned outages. */
+  static async outages() {
+    return ApiClient.request("/api/outages");
+  }
+
+  /** Outage status for an address; a signed-in visitor's own address when addressId is empty. */
+  static async outageStatus(addressId) {
+    return ApiClient.request(`/api/outages/status?addressId=${encodeURIComponent(addressId ?? "")}`, { auth: true });
+  }
+
+  /** Reports an outage. A signed-in visitor gets a refreshed session token back. */
+  static async reportOutage(body) {
+    const result = await ApiClient.request("/api/outages/report", { method: "POST", body, auth: true });
+    if (result.ok && result.session) ApiClient.writeSession(result.session);
+    if (result.ok) delete result.session;
+    return result;
+  }
+
   /** Public service-address search. */
   static async addresses(query) {
     return ApiClient.request(`/api/addresses?q=${encodeURIComponent(String(query ?? ""))}`);

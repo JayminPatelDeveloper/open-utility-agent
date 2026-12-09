@@ -52,6 +52,7 @@ function render(page) {
   renderBill(page);
   renderPay(page);
   renderMove(page);
+  renderOutages(page);
   renderImpact(page.impact);
 
   // Load bills the first time the bill section is shown while signed in.
@@ -63,6 +64,7 @@ function render(page) {
 }
 
 let billsLoading = false;
+let outagesLoading = false;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -396,6 +398,48 @@ function wire() {
   });
   $("move-change").addEventListener("click", () => page.cancelPending());
   $("move-done").addEventListener("click", () => page.clearReceipt());
+  // Outages
+  const outageSearch = async () => {
+    $("outage-error").textContent = "";
+    const r = await page.findOutageAddress($("outage-address").value.trim());
+    if (!r.ok) $("outage-error").textContent = r.reason;
+    else if (!r.matches.length) $("outage-error").textContent = "No address in our directory matches. Check the street number and name.";
+  };
+  $("outage-search").addEventListener("click", outageSearch);
+  $("outage-address").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      outageSearch();
+    }
+  });
+  $("outage-matches").addEventListener("change", async (e) => {
+    if (e.target.name !== "outage-addr") return;
+    $("outage-error").textContent = "";
+    const r = await page.getOutageStatus(e.target.value);
+    if (!r.ok) $("outage-error").textContent = r.reason;
+  });
+  $("outage-use-mine").addEventListener("click", async () => {
+    $("outage-error").textContent = "";
+    const r = await page.getOutageStatus("");
+    if (!r.ok) $("outage-error").textContent = r.reason;
+  });
+  $("outage-report-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("outage-error").textContent = "";
+    const r = await page.reviewOutageReport(page.outageStatus?.addressId, $("outage-hazard").checked, $("outage-breaker").checked);
+    if (!r.ok) $("outage-error").textContent = r.reason;
+  });
+  $("outage-confirm").addEventListener("click", async () => {
+    const p = page.pending;
+    $("outage-confirm").disabled = true;
+    const r = await page.reportOutage(p?.addressId, p?.hazard, p?.breakerChecked);
+    $("outage-confirm").disabled = false;
+    if (!r.ok) $("outage-error").textContent = r.reason;
+    $("outage-hazard").checked = false;
+    $("outage-breaker").checked = false;
+  });
+  $("outage-change").addEventListener("click", () => page.cancelPending());
+  $("outage-done").addEventListener("click", () => page.clearReceipt());
   $("pay-other-amount").addEventListener("focus", () => { $("pay-other").checked = true; });
   $("pay-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -693,5 +737,118 @@ function renderMove(page) {
   if (receipt) {
     $("move-receipt-title").textContent = receipt.duplicate ? "Move already scheduled" : receipt.type === "Stop" ? "Stop scheduled" : "Move scheduled";
     $("move-receipt-body").replaceChildren(receipt.stop ? moveNode(receipt, receipt.confirmation) : document.createTextNode(`${receipt.confirmation}. ${receipt.note ?? ""}`));
+  }
+}
+
+
+/** The Outages page: public outage list, address status, report review and receipt. */
+function renderOutages(page) {
+  if (page.section === "outages" && !page.outages && !outagesLoading) {
+    outagesLoading = true;
+    page.loadOutages().finally(() => { outagesLoading = false; });
+  }
+  const list = $("outage-list");
+  if (page.outages?.error) {
+    list.replaceChildren(Object.assign(document.createElement("p"), { className: "error", textContent: page.outages.error }));
+  } else if (page.outages) {
+    const items = [];
+    for (const o of page.outages.active) {
+      const div = document.createElement("div");
+      div.className = "outage-item active";
+      const h = document.createElement("strong");
+      h.textContent = `${o.area} · ${o.outageId}`;
+      const p = document.createElement("p");
+      p.textContent = `${o.cause}. About ${o.customersAffected} customers out since ${o.started}. ${o.crewStatus}; estimated restoration about ${o.estimatedRestoration}.`;
+      div.append(h, p);
+      items.push(div);
+    }
+    for (const o of page.outages.planned) {
+      const div = document.createElement("div");
+      div.className = "outage-item planned";
+      const h = document.createElement("strong");
+      h.textContent = `Planned: ${o.area} · ${o.outageId}`;
+      const p = document.createElement("p");
+      p.textContent = `${o.reason}, ${o.when}. About ${o.customersAffected} customers.`;
+      div.append(h, p);
+      items.push(div);
+    }
+    if (!items.length) items.push(Object.assign(document.createElement("p"), { textContent: "No outages right now." }));
+    items.push(Object.assign(document.createElement("p"), { className: "muted small", textContent: `Checked at ${page.outages.checkedAt}.` }));
+    list.replaceChildren(...items);
+  }
+
+  const c = page.customer;
+  $("outage-own-row").hidden = !c;
+  if (c) $("outage-use-mine").textContent = `Use my address: ${c.serviceAddress}`;
+
+  const search = page.outageSearch;
+  const box = $("outage-matches");
+  box.hidden = !search?.matches?.length;
+  if (search?.matches?.length) {
+    const legend = box.querySelector("legend");
+    box.replaceChildren(legend, ...search.matches.map((m) => {
+      const label = document.createElement("label");
+      label.className = "choice";
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = "outage-addr";
+      input.value = m.addressId;
+      input.checked = page.outageStatus?.addressId === m.addressId;
+      const span = document.createElement("span");
+      const strong = document.createElement("strong");
+      strong.textContent = m.address;
+      span.append(strong, m.meter ? ` · ${m.meter}` : ` · ${m.note}`);
+      label.append(input, " ", span);
+      return label;
+    }));
+  }
+
+  const pending = page.pending?.kind === "outage" ? page.pending : null;
+  const receipt = page.lastReceipt?.kind === "outages" ? page.lastReceipt : null;
+  const s = page.outageStatus;
+  $("outage-status-card").hidden = !s || Boolean(pending || receipt);
+  if (s) {
+    $("outage-status-title").textContent = `Status for ${s.address}${s.yourAddress ? " (your address)" : ""}`;
+    $("outage-status-summary").textContent = s.summary;
+    facts($("outage-status-facts"), [
+      s.meter ? ["Meter", s.meter] : null,
+      s.activeOutage ? ["Customers affected", `About ${s.activeOutage.customersAffected}`] : null,
+      s.activeOutage ? ["Crew", s.activeOutage.crewStatus] : null,
+      s.activeOutage ? ["Estimated restoration", `About ${s.activeOutage.estimatedRestoration}`] : null,
+      ...s.planned.map((p) => ["Planned outage", `${p.reason}, ${p.when}`]),
+    ]);
+    $("outage-your-report").textContent = !s.yourReport
+      ? ""
+      : s.yourReport.outcome === "meter_has_power"
+        ? `We checked your meter at ${s.yourReport.reportedAt} (${s.yourReport.reference}): it had power. Check your main breaker; if it is on and you still have no power, tick the box below and report again.`
+        : `You reported this at ${s.yourReport.reportedAt} (${s.yourReport.reference}).`;
+    $("outage-report-form").hidden = !s.hasService;
+    $("outage-breaker-row").hidden = !(s.yourAddress && s.yourReport?.outcome === "meter_has_power");
+  }
+
+  $("outage-review").hidden = !pending;
+  if (pending) {
+    const q = pending.quote;
+    facts($("outage-review-facts"), [
+      ["Address", q.address],
+      ["Status now", q.summary],
+      q.hazard ? ["Hazard", "Downed or sparking lines"] : null,
+      q.breakerChecked ? ["Breaker", "Checked, still no power"] : null,
+    ]);
+    $("outage-review-next").textContent = q.whatHappens;
+  }
+
+  $("outage-receipt").hidden = !receipt;
+  if (receipt) {
+    $("outage-receipt-title").textContent = receipt.headline;
+    $("outage-receipt-message").textContent = receipt.duplicate ? `${receipt.note} ${receipt.message}` : receipt.message;
+    $("outage-receipt-steps").replaceChildren(...(receipt.nextSteps ?? []).map((t) => Object.assign(document.createElement("li"), { textContent: t })));
+    $("outage-receipt-steps").hidden = !receipt.nextSteps?.length;
+    facts($("outage-receipt-facts"), [
+      ["Reference", receipt.reference],
+      ["Address", receipt.address],
+      ["Reported", receipt.reportedAt],
+      ["Crew sent", receipt.crewSent ? (receipt.priority === "Emergency" ? "Yes, emergency crew" : "Yes") : "No"],
+    ]);
   }
 }

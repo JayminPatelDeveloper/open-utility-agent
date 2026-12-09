@@ -17,7 +17,7 @@ export class AssistantMount {
   /**
    * The first chat message once the visitor has a key: what the assistant can do here.
    */
-  static GREETING = "Hi! I can explain your bill, take a payment, spread a past-due balance over a few months, turn programs on or off, and move or stop your service. You confirm every change. Outage reporting is coming soon.";
+  static GREETING = "Hi! I can explain your bill, take a payment, spread a past-due balance over a few months, turn programs on or off, move or stop your service, and check or report outages. You confirm every change.";
 
   /**
    * The confirmation dialog's words for each irreversible action. Name each button after
@@ -36,6 +36,12 @@ export class AssistantMount {
       sentence: "Southwest Valley Power will make this change to your account today.",
       confirm: "Make the change",
       decline: "Keep it as it is",
+    },
+    report_outage: {
+      title: "Report this outage?",
+      sentence: "Southwest Valley Power will receive the report below.",
+      confirm: "Send report",
+      decline: "Not now",
     },
     request_move: {
       title: "Schedule this move?",
@@ -62,10 +68,15 @@ export class AssistantMount {
     try {
       // Load the runtime here, so a missing or broken runtime is reported too.
       const { boot } = await import("./runtime/index.js");
+      // A visitor with their own AI key keeps it; everyone else gets the site's free
+      // demo model through this site's own router (see web/wrapper/llm.mjs).
+      const free = await AssistantMount.freeModel(siteBase);
       const booted = await boot("#agent-app", {
         originUrl: siteBase,
         sandboxWorkerUrl: new URL("runtime/sandbox-worker.js", siteBase).href,
+        ...(free ?? {}),
       });
+      AssistantMount.usingFreeModel = Boolean(free);
       AssistantMount.engine = booted.engine;
       AssistantMount.defaultReview = booted.engine.onActionConfirm;
       booted.engine.onActionConfirm = AssistantMount.review;
@@ -77,7 +88,9 @@ export class AssistantMount {
         && (!booted.engine.byokKey || booted.engine.byokKey === "demo");
       status.textContent = needsKey
         ? "Assistant needs your AI provider key. Add it in AI model settings below."
-        : "Assistant connected to this page.";
+        : AssistantMount.usingFreeModel
+          ? "Assistant connected, using this site's free demo model (limited use). To use your own AI key, open AI model settings."
+          : "Assistant connected to this page.";
       if (!needsKey) {
         AssistantMount.greet();
       }
@@ -87,6 +100,30 @@ export class AssistantMount {
       // The page must keep working without the assistant.
       status.textContent = "The assistant could not load. You can still use the page directly.";
       console.error("Assistant startup failed", error);
+      return null;
+    }
+  }
+
+  /**
+   * The site's free demo model, for a visitor with no AI key of their own.
+   *
+   * :param siteBase: This site's base URL.
+   * :return: Boot options {byokKey, router, model}, or null to use the visitor's own setup.
+   */
+  static async freeModel(siteBase) {
+    try {
+      const { getSelectedByokProfile, loadTabByokSetup } = await import("./runtime/byok.js");
+      const own = loadTabByokSetup(getSelectedByokProfile());
+      if (own.key && own.key !== "demo") {
+        return null;
+      }
+      const response = await fetch(new URL("api/assistant/token", siteBase), { cache: "no-store" });
+      const offer = await response.json();
+      if (!offer.ok || !offer.available) {
+        return null;
+      }
+      return { byokKey: offer.token, router: new URL(offer.router, siteBase).href, model: offer.model };
+    } catch {
       return null;
     }
   }
@@ -322,6 +359,22 @@ export class AssistantMount {
       q.terms.forEach((term, i) => {
         details[q.terms.length > 1 ? `Terms ${i + 1}` : "Terms"] = term;
       });
+      return details;
+    }
+    if (action === "report_outage") {
+      const review = await App.page.reviewOutageReport(args.addressId, Boolean(args.hazard), Boolean(args.breakerChecked));
+      if (!review.ok) {
+        return { refusal: review.reason };
+      }
+      const q = review.quote;
+      const details = { "Address": q.address, "Status now": q.summary };
+      if (q.hazard) {
+        details["Hazard"] = "Downed or sparking lines";
+      }
+      if (q.breakerChecked) {
+        details["Breaker"] = "Checked, still no power";
+      }
+      details["What happens"] = q.whatHappens;
       return details;
     }
     if (action === "request_move") {
