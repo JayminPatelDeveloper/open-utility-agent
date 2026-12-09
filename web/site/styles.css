@@ -208,3 +208,15 @@ body > dialog button { margin-right: 8px; }
 body > dialog.assistant-review button { font: inherit; border-radius: 6px; padding: 8px 16px; cursor: pointer; border: 1px solid var(--brand); background: var(--brand); color: #fff; }
 body > dialog.assistant-review button.assistant-decline { background: #fff; color: var(--brand); }
 body > dialog.assistant-review summary { cursor: pointer; color: var(--muted); }
+
+/* Move */
+.search-row { margin-top: 4px; }
+.search-row input { flex: 1; min-width: 220px; }
+#content .choice.unavailable { opacity: 0.65; cursor: not-allowed; }
+#move-date { max-width: 220px; }
+.move-steps { list-style: none; padding: 0; margin: 0 0 12px; }
+.move-steps li { border-left: 4px solid var(--line); padding: 6px 12px; margin: 8px 0; }
+.move-steps li.remote { border-left-color: var(--ok); }
+.move-steps li.field { border-left-color: #c58a12; }
+.move-steps p { margin: 4px 0 0; }
+.meter-tag { display: inline-block; font-size: 13px; padding: 1px 8px; border-radius: 999px; background: #eef3f4; color: var(--ink); }

@@ -51,6 +51,7 @@ function render(page) {
   renderAccount(c);
   renderBill(page);
   renderPay(page);
+  renderMove(page);
   renderImpact(page.impact);
 
   // Load bills the first time the bill section is shown while signed in.
@@ -253,7 +254,7 @@ function renderPay(page) {
 
   const pending = page.pending?.kind === "payment" ? page.pending : null;
   const receipt = page.lastReceipt?.kind === "payments" ? page.lastReceipt : null;
-  const busy = Boolean((page.pending && page.pending.kind !== "program") || (page.lastReceipt && page.lastReceipt.kind !== "programs"));
+  const busy = ["payment", "arrangement"].includes(page.pending?.kind) || ["payments", "arrangements"].includes(page.lastReceipt?.kind);
   $("pay-form-card").hidden = busy;
   renderArrangement(page, busy);
   $("pay-review").hidden = !pending;
@@ -347,6 +348,54 @@ function wire() {
     page.openSignIn();
     $("signin-username").focus();
   });
+  $("move-signin").addEventListener("click", () => {
+    page.openSignIn();
+    $("signin-username").focus();
+  });
+  const search = async () => {
+    const q = $("move-address").value.trim();
+    $("move-search-status").textContent = "Searching…";
+    const r = await page.findAddress(q);
+    $("move-search-status").textContent = r.ok ? (r.matches.length ? "" : r.note) : r.reason;
+  };
+  $("move-search").addEventListener("click", search);
+  $("move-address").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      search();
+    }
+  });
+  for (const radio of document.querySelectorAll('input[name="move-type"]')) {
+    radio.addEventListener("change", () => renderMove(page));
+  }
+  $("move-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("move-error").textContent = "";
+    const type = document.querySelector('input[name="move-type"]:checked').value;
+    const addressId = document.querySelector('input[name="move-addr"]:checked')?.value;
+    const date = $("move-date").value;
+    if (type === "transfer" && !addressId) {
+      $("move-error").textContent = "Find and choose your new address.";
+      return;
+    }
+    if (!date) {
+      $("move-error").textContent = "Choose a move date.";
+      return;
+    }
+    $("move-review-btn").disabled = true;
+    const r = await page.quoteMove(type, date, addressId);
+    $("move-review-btn").disabled = false;
+    if (!r.ok) $("move-error").textContent = r.reason;
+  });
+  $("move-confirm").addEventListener("click", async () => {
+    const p = page.pending;
+    $("move-confirm").disabled = true;
+    const r = await page.requestMove(p?.type, p?.moveDate, p?.newAddressId);
+    $("move-confirm").disabled = false;
+    if (!r.ok) $("move-error").textContent = r.reason;
+  });
+  $("move-change").addEventListener("click", () => page.cancelPending());
+  $("move-done").addEventListener("click", () => page.clearReceipt());
   $("pay-other-amount").addEventListener("focus", () => { $("pay-other").checked = true; });
   $("pay-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -542,5 +591,107 @@ function renderArrangement(page, busy) {
     $("arr-receipt-note").textContent = receipt.duplicate
       ? receipt.note
       : receipt.clearsDisconnectNotice ? "Your scheduled disconnection is cancelled. Each installment is added to your next bills." : "Each installment is added to your next bills.";
+  }
+}
+
+/** "2026-12-21" → "Mon, Dec 21, 2026" */
+function longDate(iso) {
+  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+/** A move (review, receipt or scheduled order) as page content. */
+function moveNode(m, confirmation) {
+  const wrap = document.createElement("div");
+  const steps = document.createElement("ol");
+  steps.className = "move-steps";
+  for (const [label, v] of [["Stop", m.stop], ["Start", m.start]]) {
+    if (!v) continue;
+    const li = document.createElement("li");
+    li.className = v.remote ? "remote" : "field";
+    const strong = document.createElement("strong");
+    strong.textContent = `${label} at ${v.address}`;
+    const meter = document.createElement("span");
+    meter.className = "meter-tag";
+    meter.textContent = v.meter;
+    const how = document.createElement("p");
+    how.textContent = v.how;
+    li.append(strong, " ", meter, how);
+    steps.append(li);
+  }
+  const dl = document.createElement("dl");
+  dl.className = "facts";
+  facts(dl, [
+    confirmation ? ["Service order", confirmation] : null,
+    ["Type", m.type === "Transfer" ? "Move to a new address" : "Stop service"],
+    ["Move date", longDate(m.moveDate)],
+    ["Final bill (estimate)", `${m.finalBill.estimate}. ${m.finalBill.delivery}.`],
+    m.deposit ? ["Deposit", m.deposit.required ? `${m.deposit.amount}, added to your first bill at the new address` : "None"] : null,
+    m.programs.carryOver.length ? ["Moves with you", m.programs.carryOver.join(", ")] : null,
+  ]);
+  const notes = document.createElement("p");
+  notes.className = "muted small";
+  notes.textContent = [m.finalBill.note, m.deposit?.note, ...m.programs.notes].filter(Boolean).join(" ");
+  wrap.append(steps, dl, notes);
+  return wrap;
+}
+
+/** The Move page: form with address search, review, receipt and any scheduled move. */
+function renderMove(page) {
+  const c = page.customer;
+  $("move-signed-out").hidden = Boolean(c);
+  $("move-area").hidden = !c;
+  if (!c) return;
+  const pending = page.pending?.kind === "move" ? page.pending : null;
+  const receipt = page.lastReceipt?.kind === "moves" ? page.lastReceipt : null;
+  const scheduled = c.scheduledMove;
+
+  $("move-scheduled").hidden = !scheduled || Boolean(receipt);
+  if (scheduled) $("move-scheduled-body").replaceChildren(moveNode(scheduled, scheduled.confirmation));
+  $("move-form-card").hidden = Boolean(scheduled || pending || receipt);
+
+  const type = document.querySelector('input[name="move-type"]:checked')?.value ?? "transfer";
+  $("move-address-block").hidden = type !== "transfer";
+  if (c.moveDates) {
+    $("move-date").min = c.moveDates.earliest;
+    $("move-date").max = c.moveDates.latest;
+    $("move-date-help").textContent = `From ${longDate(c.moveDates.earliest)} to ${longDate(c.moveDates.latest)}. Standard meters need a technician on a business day.`;
+  }
+
+  const search = page.addressSearch;
+  const box = $("move-matches");
+  box.hidden = !search?.matches?.length;
+  if (search?.matches?.length) {
+    const chosen = document.querySelector('input[name="move-addr"]:checked')?.value;
+    const legend = box.querySelector("legend");
+    box.replaceChildren(legend, ...search.matches.map((m) => {
+      const label = document.createElement("label");
+      label.className = "choice";
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = "move-addr";
+      input.value = m.addressId;
+      input.disabled = !m.availableForMoveIn;
+      input.checked = m.availableForMoveIn && (m.addressId === chosen || search.matches.filter((x) => x.availableForMoveIn).length === 1);
+      const span = document.createElement("span");
+      const strong = document.createElement("strong");
+      strong.textContent = m.address;
+      span.append(strong, ` · ${[m.meter, m.note].filter(Boolean).join(" · ")}`);
+      label.append(input, " ", span);
+      if (!m.availableForMoveIn) label.classList.add("unavailable");
+      return label;
+    }));
+    if (page.addressSearch.query && $("move-address").value !== page.addressSearch.query && document.activeElement !== $("move-address")) {
+      $("move-address").value = page.addressSearch.query;
+    }
+  }
+
+  $("move-review").hidden = !pending;
+  if (pending) $("move-review-body").replaceChildren(moveNode(pending.quote));
+  $("move-confirm").textContent = pending?.quote?.type === "Stop" ? "Schedule stop" : "Schedule move";
+
+  $("move-receipt").hidden = !receipt;
+  if (receipt) {
+    $("move-receipt-title").textContent = receipt.duplicate ? "Move already scheduled" : receipt.type === "Stop" ? "Stop scheduled" : "Move scheduled";
+    $("move-receipt-body").replaceChildren(receipt.stop ? moveNode(receipt, receipt.confirmation) : document.createTextNode(`${receipt.confirmation}. ${receipt.note ?? ""}`));
   }
 }

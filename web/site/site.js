@@ -17,7 +17,7 @@ export class AssistantMount {
   /**
    * The first chat message once the visitor has a key: what the assistant can do here.
    */
-  static GREETING = "Hi! I can explain your bill, take a payment, spread a past-due balance over a few months, and turn AutoPay, paperless billing, budget billing or outage alerts on or off. You confirm every change. Outages and moves are coming soon.";
+  static GREETING = "Hi! I can explain your bill, take a payment, spread a past-due balance over a few months, turn programs on or off, and move or stop your service. You confirm every change. Outage reporting is coming soon.";
 
   /**
    * The confirmation dialog's words for each irreversible action. Name each button after
@@ -36,6 +36,12 @@ export class AssistantMount {
       sentence: "Southwest Valley Power will make this change to your account today.",
       confirm: "Make the change",
       decline: "Keep it as it is",
+    },
+    request_move: {
+      title: "Schedule this move?",
+      sentence: "Southwest Valley Power will schedule the service order below. To change it later, call customer care.",
+      confirm: "Schedule it",
+      decline: "Not now",
     },
     set_up_payment_arrangement: {
       title: "Set up this payment arrangement?",
@@ -316,6 +322,32 @@ export class AssistantMount {
       q.terms.forEach((term, i) => {
         details[q.terms.length > 1 ? `Terms ${i + 1}` : "Terms"] = term;
       });
+      return details;
+    }
+    if (action === "request_move") {
+      const review = await App.page.quoteMove(args.type, args.moveDate, args.newAddressId);
+      if (!review.ok) {
+        return { refusal: review.reason };
+      }
+      const q = review.quote;
+      const details = {
+        "Request": q.type === "Transfer" ? "Move to a new address" : "Stop service",
+        "Move date": AssistantMount.readableDate(q.moveDate),
+        [`Stop at ${q.stop.address}`]: q.stop.how,
+      };
+      if (q.start) {
+        details[`Start at ${q.start.address}`] = q.start.how;
+      }
+      details["Final bill (estimate)"] = `${q.finalBill.estimate}. ${q.finalBill.delivery}.`;
+      if (q.deposit) {
+        details["Deposit"] = q.deposit.required ? `${q.deposit.amount}, added to the first bill at the new address` : "None";
+      }
+      if (q.programs.carryOver.length) {
+        details["Moves with you"] = q.programs.carryOver.join(", ");
+      }
+      if (q.programs.notes.length) {
+        details["Programs"] = q.programs.notes.join(" ");
+      }
       return details;
     }
     if (action === "set_up_payment_arrangement") {

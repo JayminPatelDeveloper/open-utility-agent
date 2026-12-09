@@ -51,6 +51,8 @@ export function toAccountSummary(body) {
       : null,
     paymentArrangement: arrangementView(account.arrangement),
     arrangementOptions: arrangementOfferView(account.arrangementOffer),
+    scheduledMove: account.serviceOrder ? { confirmation: account.serviceOrder.id, ...moveView(account.serviceOrder) } : null,
+    moveDates: account.moveWindow ?? null,
     programs,
     budgetBilling: (({ eligible, note }) => ({ eligible, note }))(budgetBillingEligibility(programs.budgetBilling, b.pastDueCents)),
     paymentMethod: `Bank account ${maskTail(account.bankOnFile.accountNumber)}`,
@@ -93,5 +95,60 @@ export function arrangementOfferView(o) {
       perMonth: money(x.installmentCents),
       ...(x.lastInstallmentCents !== x.installmentCents ? { lastMonth: money(x.lastInstallmentCents) } : {}),
     })),
+  };
+}
+
+export const PROGRAM_NAMES = Object.freeze({ AUTOPAY: "AutoPay", PAPERLESS: "Paperless billing", BUDGET_BILLING: "Budget billing", OUTAGE_ALERTS: "Outage alerts" });
+
+/** "2026-12-23" → "Wed, Dec 23, 2026" */
+export function readableDate(iso) {
+  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+/** "priya.shah@example.com" → "p•••@example.com" */
+export function maskEmail(email) {
+  const [user, domain] = String(email).split("@");
+  return `${user.charAt(0)}•••@${domain}`;
+}
+
+/** "AMI" → "Smart meter"; anything else → "Standard meter". */
+export function meterName(type) {
+  if (!type) return null;
+  return type === "AMI" ? "Smart meter" : "Standard meter";
+}
+
+/** One side of a move (stop at the old address or start at the new one) in plain words. */
+function visitView(v) {
+  const verb = v.action === "STOP" ? "off" : "on";
+  const when = readableDate(v.date);
+  return {
+    address: v.address,
+    meter: meterName(v.meterType),
+    date: v.date,
+    how: v.method === "REMOTE"
+      ? `Read and switched ${verb} remotely at ${v.window} on ${when}. No visit needed.`
+      : `A technician reads the meter and turns service ${verb} between ${v.window} on ${when}. The meter must be reachable.`,
+    remote: v.method === "REMOTE",
+  };
+}
+
+/** A move (quote, receipt or scheduled order) without internal codes or contact details. */
+export function moveView(d) {
+  const fb = d.finalBill;
+  return {
+    type: d.type === "TRANSFER" ? "Transfer" : "Stop",
+    moveDate: d.moveDate,
+    stop: visitView(d.from),
+    start: d.to ? visitView(d.to) : null,
+    finalBill: {
+      estimate: money(fb.totalEstimateCents),
+      note: `About ${money(fb.usageEstimateCents)} for ${fb.usageDays} days of use since your last bill${fb.unpaidCents > 0 ? `, plus ${money(fb.unpaidCents)} not yet paid` : ""}. Estimated from ${fb.basedOn}.`,
+      delivery: fb.deliveredBy === "EMAIL" ? `Emailed to ${maskEmail(fb.email)}` : `Mailed to ${fb.mailTo}`,
+    },
+    deposit: d.deposit ? { required: d.deposit.required, amount: money(d.deposit.amountCents), note: d.deposit.reason } : null,
+    programs: {
+      carryOver: d.programs.carryOver.map((p) => PROGRAM_NAMES[p] ?? p),
+      notes: d.programs.notes,
+    },
   };
 }

@@ -51,7 +51,8 @@ Stop with **Ctrl+C**.
   **Save and start**. Try: "What do I owe and when is it due?", "Why is my bill so high
   this month?" (as Maria), "Show me my usage for the last year as a chart", "I want to sign in",
   "Show me the Impact page", "Pay my past-due balance" (as James), "Can I spread my past-due
-  balance over a few months?" (as James), "Turn on paperless billing".
+  balance over a few months?" (as James), "Turn on paperless billing", "I'm moving to 2210
+  Willow Bend Ct next month" (as Priya).
 - **Pay** and **programs**: pay the full balance, the past-due amount or another amount from
   the bank account on file, and turn AutoPay, paperless billing, budget billing or outage
   alerts on or off (on My account). Every change goes **review → confirm → receipt**, on the
@@ -65,7 +66,17 @@ Stop with **Ctrl+C**.
   The policy is fictional and lives in one place, `tibco-mock/services/cis.mjs`
   (`ARRANGEMENT_RULES`); the account summary carries the choices, so the page and the
   assistant always offer what the system would accept.
-- **Demo sandbox:** there is no database. Each visitor's payments, program changes and arrangements live in
+- **Move** (Move page, or ask the assistant): transfer service to a new address in the
+  service area, or stop it. The new address comes from an address search (`/api/addresses`,
+  public). A **smart meter** is read and switched remotely at 12:01 am on any day; a
+  **standard meter** needs a technician on a business day (a weekend date moves to Monday).
+  The review shows both addresses, a final bill estimate, any deposit (waived in good
+  standing, otherwise about two months of the average bill) and which programs move with the
+  customer. Each smart meter involved counts as a truck roll avoided. Try Priya → 2210 Willow
+  Bend Ct (both smart), and James → 731 Quail Run Ave on a Saturday (field visits, deposit).
+  Rules: `MOVE_RULES` in `tibco-mock/services/cis.mjs`; addresses: `tibco-mock/data/premises.mjs`.
+  Dates follow the utility's local calendar (`tibco-mock/data/clock.mjs`, US Mountain time).
+- **Demo sandbox:** there is no database. Each visitor's payments, program changes, arrangements and moves live in
   a ledger inside their signed session token; the wrapper sends it to the mock TIBCO with
   every call. Signing out (or a new sign-in) starts fresh.
 - **My bill** shows the latest bill, its charges, 13 bills of usage and why the bill changed
@@ -166,16 +177,17 @@ open-utility-agent/
 │  │  ├─ southwest_valley_power.network.json, agent-mcp.json, .well-known/, bridge/  (generated)
 │  │  └─ runtime/            Cognizant agentic-web runtime (copied unchanged)
 │  ├─ wrapper/               portable API wrapper: tibco-client, session (tokens + quotes), ledger, masking,
-│  │                         auth, account, billing, programs, payments, health
+│  │                         auth, account, billing, programs, payments, moves, health
 │  ├─ netlify/functions/     thin handlers → wrapper (/api/health, /api/auth/login, /api/account/summary,
 │  │                         /api/bills, /api/payments[/quote], /api/programs[/quote],
-│  │                         /api/arrangements[/quote])
+│  │                         /api/arrangements[/quote], /api/addresses, /api/moves[/quote])
 │  └─ netlify.toml
 ├─ tibco-mock/               Netlify site #2 (base directory: tibco-mock)
-│  ├─ data/                  synthetic customers, fictional tariff, weather and usage profiles
-│  ├─ services/              mock ESB operations (ping, CIS) + service-key check
+│  ├─ data/                  synthetic customers, addresses, fictional tariff, weather, usage, clock
+│  ├─ services/              mock ESB operations (ping, CIS, GIS) + service-key check
 │  ├─ netlify/functions/     thin handlers (/esb/ping, /esb/cis/authenticate, /esb/cis/accounts/:n/summary,
-│  │                         …/bills, …/payments[/quote], …/programs[/quote], …/arrangements[/quote])
+│  │                         …/bills, …/payments[/quote], …/programs[/quote], …/arrangements[/quote],
+│  │                         …/moves[/quote], /esb/gis/premises/search)
 │  ├─ public/                info page
 │  └─ netlify.toml
 ├─ scripts/dev.mjs           local server for both tiers (no installs)

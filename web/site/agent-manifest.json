@@ -16,7 +16,7 @@
         "Why is my bill so high this month?",
         "Pay my past-due balance.",
         "Turn on paperless billing.",
-        "Show me the Impact page.",
+        "I'm moving to 2210 Willow Bend Ct next month.",
         "Can I spread my past-due balance over a few months?"
       ]
     }
@@ -79,7 +79,9 @@
       "open_sign_in",
       "pay_bill",
       "set_program",
-      "set_up_payment_arrangement"
+      "set_up_payment_arrangement",
+      "find_service_address",
+      "request_move"
     ]
   }
 }

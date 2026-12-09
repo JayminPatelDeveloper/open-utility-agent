@@ -70,7 +70,7 @@ export class ApiClient {
     return result.ok ? { ok: true, customer: result.customer } : result;
   }
 
-  /** Asks the wrapper to review a request. kind: "payments" or "programs". */
+  /** Asks the wrapper to review a request. kind: "payments", "programs", "arrangements" or "moves". */
   static async quote(kind, body) {
     return ApiClient.request(`/api/${kind}/quote`, { method: "POST", body, auth: true });
   }
@@ -81,6 +81,11 @@ export class ApiClient {
     if (result.ok && result.session) ApiClient.writeSession(result.session);
     if (result.ok) delete result.session;
     return result;
+  }
+
+  /** Public service-address search. */
+  static async addresses(query) {
+    return ApiClient.request(`/api/addresses?q=${encodeURIComponent(String(query ?? ""))}`);
   }
 
   /** The signed-in customer's bills, history and explanation. */

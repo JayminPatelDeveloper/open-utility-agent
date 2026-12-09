@@ -12,7 +12,7 @@
 // It changes only their own fictional data. A real TIBCO keeps idempotency keys itself.
 
 import { callTibco } from "./tibco-client.mjs";
-import { maskTail, money } from "./masking.mjs";
+import { maskEmail, maskTail, money, moveView, PROGRAM_NAMES, readableDate } from "./masking.mjs";
 import { createQuote, reissueSession, requireSession, verifyQuote } from "./session.mjs";
 import { impactOf, withLedger } from "./ledger.mjs";
 import { fetchAccountSummary } from "./account.mjs";
@@ -24,7 +24,6 @@ export const PROGRAM_IDS = Object.freeze({
   budget_billing: "BUDGET_BILLING",
   outage_alerts: "OUTAGE_ALERTS",
 });
-const PROGRAM_NAMES = { AUTOPAY: "AutoPay", PAPERLESS: "Paperless billing", BUDGET_BILLING: "Budget billing", OUTAGE_ALERTS: "Outage alerts" };
 
 function accountPath(session, op) {
   return `/esb/cis/accounts/${encodeURIComponent(session.accountNumber)}/${op}`;
@@ -36,16 +35,6 @@ function refusalOrFailure(error) {
     return { status: 422, body: { ok: false, reason: "refused", code: error.code, message: error.message } };
   }
   return tibcoFailure(error);
-}
-
-/** "2026-12-23" → "Wed, Dec 23, 2026" */
-function readableDate(iso) {
-  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-}
-
-function maskEmail(email) {
-  const [user, domain] = String(email).split("@");
-  return `${user.charAt(0)}•••@${domain}`;
 }
 
 /** Customer-safe review details for a payment quote. */
@@ -140,6 +129,18 @@ export async function quoteArrangementRequest(env, token, input, options = {}) {
   return { status: 200, body: { ok: true, quote: { token: quote.token, expiresAt: quote.expiresAt, ...arrangementDetails(res.body) } } };
 }
 
+/** POST /api/moves/quote { type, moveDate, newAddressId } */
+export async function quoteMoveRequest(env, token, input, options = {}) {
+  const check = requireSession(env, token);
+  if (!check.ok) return { status: check.status, body: check.body };
+  const type = String(input?.type ?? "").toUpperCase();
+  const params = { type, moveDate: String(input?.moveDate ?? ""), newPremiseId: type === "TRANSFER" ? String(input?.newAddressId ?? "") : null };
+  const res = await callTibco(env, accountPath(check.session, "moves/quote"), withLedger(check.session, { ...options, method: "POST", body: params }));
+  if (!res.ok) return refusalOrFailure(res.error);
+  const quote = createQuote(check.session, "MOV", params, env);
+  return { status: 200, body: { ok: true, quote: { token: quote.token, expiresAt: quote.expiresAt, ...moveView(res.body) } } };
+}
+
 /** The receipt for a request that was already posted: from the stored ledger entry. */
 function receiptFromEntry(entry) {
   if (entry.t === "PAY") {
@@ -148,6 +149,9 @@ function receiptFromEntry(entry) {
   if (entry.t === "ARR") {
     return { confirmation: entry.id, months: entry.n, downPayment: money(entry.dp), arranged: money(entry.a), downPaymentDate: entry.d, duplicate: true, note: "This arrangement was already set up; the down payment was not taken again." };
   }
+  if (entry.t === "SVC") {
+    return { confirmation: entry.id, type: entry.o === "TRANSFER" ? "Transfer" : "Stop", moveDate: entry.m, duplicate: true, note: "This move was already scheduled." };
+  }
   return { confirmation: entry.id, program: PROGRAM_NAMES[entry.p] ?? entry.p, change: entry.e ? "Turn on" : "Turn off", effectiveDate: entry.d, duplicate: true, note: "This change was already made." };
 }
 
@@ -155,11 +159,12 @@ const OPERATIONS = {
   PAY: { path: "payments", details: paymentDetails },
   PRG: { path: "programs", details: programDetails },
   ARR: { path: "arrangements", details: arrangementDetails },
+  MOV: { path: "moves", details: moveView },
 };
 
 /**
- * Commits a reviewed quote. Shared by payments, program changes and arrangements.
- * @param {"PAY"|"PRG"|"ARR"} kind
+ * Commits a reviewed quote. Shared by payments, program changes, arrangements and moves.
+ * @param {"PAY"|"PRG"|"ARR"|"MOV"} kind
  */
 async function commit(env, token, input, kind, options) {
   const check = requireSession(env, token);
@@ -210,4 +215,9 @@ export function commitProgramRequest(env, token, input, options = {}) {
 /** POST /api/arrangements { quoteToken } */
 export function commitArrangementRequest(env, token, input, options = {}) {
   return commit(env, token, input, "ARR", options);
+}
+
+/** POST /api/moves { quoteToken } */
+export function commitMoveRequest(env, token, input, options = {}) {
+  return commit(env, token, input, "MOV", options);
 }

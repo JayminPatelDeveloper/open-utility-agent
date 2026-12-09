@@ -5,6 +5,8 @@
 // RS-1 is not any real utility's tariff. Numbers are invented but realistic in shape:
 // a monthly customer charge, seasonal tiered energy prices, a fuel adjustment and tax.
 
+import { utilityMidnight } from "./clock.mjs";
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const TARIFF = Object.freeze({
@@ -52,7 +54,7 @@ export const USAGE_PROFILES = Object.freeze({
 });
 
 function utcMidnight(now) {
-  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return utilityMidnight(now);
 }
 
 function iso(ms) {

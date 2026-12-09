@@ -13,6 +13,7 @@ const SECTIONS = Object.freeze({
   account: "My account",
   bill: "My bill",
   pay: "Pay",
+  move: "Move",
   impact: "Impact",
 });
 
@@ -27,7 +28,7 @@ const PROGRAM_KEYS = Object.freeze({ autopay: "autopay", paperless: "paperless",
 
 const COMING_SOON = Object.freeze([
   "outage status and outage reporting",
-  "starting, stopping or transferring service",
+  "starting service for a brand-new customer (it needs an identity check)",
 ]);
 
 const CONTACT = Object.freeze({
@@ -66,6 +67,7 @@ class PortalPage {
     this.signInOpen = false;
     this.pending = null;        // the quote the visitor is reviewing
     this.lastReceipt = null;    // the latest receipt, shown on the page
+    this.addressSearch = null;  // { query, matches, message } from the Move page or the agent
     this.impact = new ImpactModel();
     this.listeners = new Set();
   }
@@ -115,8 +117,8 @@ class PortalPage {
         ? null
         : "The visitor is not signed in. Only the visitor can sign in, with the Sign in form at the top of this page. Never ask for a username or password in chat.",
       availableNow: signedIn
-        ? ["account summary: balance, due date, past-due amount, meter type, rate plan, programs", "bill details, 13 months of usage and why the latest bill changed", "paying the bill from the bank account on file", "turning AutoPay, paperless billing, budget billing and outage alerts on or off", "a payment arrangement that spreads a past-due balance over a few months (see arrangementOptions)", "the Impact page"]
-        : ["the Impact page", "signing in on the page to see an account summary"],
+        ? ["account summary: balance, due date, past-due amount, meter type, rate plan, programs", "bill details, 13 months of usage and why the latest bill changed", "paying the bill from the bank account on file", "turning AutoPay, paperless billing, budget billing and outage alerts on or off", "a payment arrangement that spreads a past-due balance over a few months (see arrangementOptions)", "moving: transfer service to a new address in our service area, or stop service (dates within moveDates; see scheduledMove)", "the Impact page"]
+        : ["looking up whether a service address is in our area", "the Impact page", "signing in on the page to see an account summary"],
       comingSoon: [...COMING_SOON],
       contact: { ...CONTACT },
     };
@@ -292,6 +294,50 @@ class PortalPage {
     return this.commitPending("arrangements");
   }
 
+  /**
+   * Looks up service addresses in our directory (public; no account data).
+   * @param {string} query Part of a street address, such as "2210 Willow".
+   */
+  async findAddress(query) {
+    const result = await ApiClient.addresses(query);
+    this.addressSearch = { query, matches: result.ok ? result.matches : [], message: result.ok ? null : result.message || "The address search is not available." };
+    this.notify();
+    return result.ok
+      ? { ok: true, matches: structuredClone(result.matches), ...(result.matches.length ? {} : { note: "No address in our directory matches. Check the street number and name." }) }
+      : { ok: false, reason: this.addressSearch.message };
+  }
+
+  /**
+   * Reviews a move with no side effects: what happens at each address, the final bill
+   * estimate, any deposit and which programs move with the customer.
+   * @param {"transfer"|"stop"} type
+   * @param {string} moveDate YYYY-MM-DD within customer.moveDates.
+   * @param {string} [newAddressId] From findAddress, for a transfer.
+   */
+  async quoteMove(type, moveDate, newAddressId) {
+    if (!this.customer) return { ok: false, reason: "The visitor is not signed in. Moves need sign-in on the page." };
+    const t = String(type ?? "").toLowerCase();
+    const result = await ApiClient.quote("moves", { type: t, moveDate, newAddressId: t === "transfer" ? newAddressId : undefined });
+    if (!result.ok) {
+      this.pending = null;
+      this.notify();
+      return { ok: false, reason: result.message || "The move could not be reviewed." };
+    }
+    this.pending = { kind: "move", type: t, moveDate, newAddressId: t === "transfer" ? newAddressId : null, quote: result.quote };
+    this.notify();
+    return { ok: true, quote: publicQuote(result.quote) };
+  }
+
+  /** Schedules the move after a review of the same request (quoteMove). */
+  async requestMove(type, moveDate, newAddressId) {
+    const p = this.pending;
+    const t = String(type ?? "").toLowerCase();
+    if (!p || p.kind !== "move" || p.type !== t || p.moveDate !== moveDate || (t === "transfer" && p.newAddressId !== newAddressId)) {
+      return { ok: false, reason: "Review the move first, so the visitor sees what happens at each address." };
+    }
+    return this.commitPending("moves");
+  }
+
   /** Hides the latest receipt. */
   clearReceipt() {
     this.lastReceipt = null;
@@ -327,7 +373,8 @@ class PortalPage {
     this.bills = null;
     this.pending = null;
     this.lastReceipt = null;
-    if (["account", "bill", "pay"].includes(this.section)) this.section = "home";
+    this.addressSearch = null;
+    if (["account", "bill", "pay", "move"].includes(this.section)) this.section = "home";
     this.notify();
     return { ok: true };
   }

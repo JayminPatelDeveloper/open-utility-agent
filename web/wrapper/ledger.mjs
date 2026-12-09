@@ -53,6 +53,16 @@ export function impactOf(entry, result) {
       disconnects: cleared ? 1 : 0,
     };
   }
+  if (entry.t === "SVC") {
+    const remote = [result.from, result.to].filter((v) => v && v.method === "REMOTE").length;
+    return {
+      task: "move",
+      label: `${entry.o === "TRANSFER" ? "Move" : "Stop service"} on ${entry.m}${remote ? `, ${remote} remote meter ${remote === 1 ? "switch" : "switches"}` : ""}`,
+      truckRolls: remote,
+      paperBills: 0,
+      disconnects: 0,
+    };
+  }
   return { task: "other", label: "Self-service task", truckRolls: 0, paperBills: 0, disconnects: 0 };
 }
 

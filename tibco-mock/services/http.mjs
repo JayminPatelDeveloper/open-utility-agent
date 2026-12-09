@@ -40,7 +40,9 @@ export function readLedger(req) {
       (e?.t === "PAY" && Number.isInteger(e.c) && e.c > 0 && typeof e.k === "string") ||
       (e?.t === "PRG" && typeof e.p === "string" && typeof e.e === "boolean" && typeof e.k === "string") ||
       (e?.t === "ARR" && Number.isInteger(e.n) && e.n > 0 && Number.isInteger(e.dp) && e.dp >= 0 &&
-        Number.isInteger(e.a) && e.a >= 0 && typeof e.k === "string"));
+        Number.isInteger(e.a) && e.a >= 0 && typeof e.k === "string") ||
+      (e?.t === "SVC" && ["TRANSFER", "STOP"].includes(e.o) && (e.p === null || typeof e.p === "string") &&
+        /^\d{4}-\d{2}-\d{2}$/.test(e.m) && typeof e.k === "string"));
   } catch {
     return [];
   }

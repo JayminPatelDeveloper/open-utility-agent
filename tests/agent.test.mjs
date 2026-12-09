@@ -79,7 +79,7 @@ test("signed out: the state says so and offers the sign-in form", async () => {
   assert.equal(state.customer, null);
   assert.match(state.signIn, /Never ask for a username or password/);
   assert.ok(state.comingSoon.some((s) => /outage/.test(s)));
-  assert.ok(!state.comingSoon.some((s) => /arrangement/.test(s)), "arrangements are available now");
+  assert.ok(!state.comingSoon.some((s) => /arrangement|stopping|transferring/.test(s)), "arrangements and moves are available now");
 });
 
 test("the front agent reads state through the runtime, within the call budget", async (t) => {
@@ -191,7 +191,7 @@ test("site.js has a greeting and a dialog for each irreversible action", async (
   assert.ok(AssistantMount.GREETING.length > 20);
   const reg = await registry();
   const irreversible = reg.catalog({ base: BASE, network: NETWORK }).filter((e) => e.effect === "irreversible").map((e) => e.name).sort();
-  assert.deepEqual(irreversible, ["pay_bill", "set_program", "set_up_payment_arrangement"]);
+  assert.deepEqual(irreversible, ["pay_bill", "request_move", "set_program", "set_up_payment_arrangement"]);
   assert.deepEqual(Object.keys(AssistantMount.DIALOGS).sort(), irreversible);
 });
 
@@ -329,4 +329,48 @@ test("the widget example in the instructions renders as a widget", async () => {
   assert.equal(reply.presentation.components[0].kind, "choice");
   assert.equal(reply.presentationIssues, undefined);
   assert.match(instructions, /Never write a tool call as text/);
+});
+
+test("find_service_address and request_move: lookup, dialog with both addresses, confirm schedules the move", async () => {
+  App.page.signOut();
+  assert.equal((await App.page.signIn("priya.shah", "demo-priya")).ok, true);
+  const reg = await registry();
+  const entry = (n) => reg.catalog({ base: BASE, network: NETWORK }).find((e) => e.name === n);
+  assert.equal(entry("find_service_address").effect, "read");
+  const [found] = await reg.execute(reg.prepare({ kind: "action", action: entry("find_service_address").ref, arguments: { query: "2210 willow" } }), async () => true);
+  assert.equal(found.status, "succeeded");
+  assert.equal(found.result.matches[0].addressId, "P-2210");
+  assert.equal(found.result.matches[0].availableForMoveIn, true);
+
+  const state = await App.page.getState();
+  const moveDate = state.customer.moveDates.earliest;
+  const declined = await runConfirmed(reg, "request_move", { type: "transfer", moveDate, newAddressId: "P-2210" }, false);
+  assert.equal(declined.shown.title, "Schedule this move?");
+  assert.match(declined.shown.details["Stop at 512 Juniper Ridge Rd, Sunvale"], /remotely at 12:01 am/);
+  assert.match(declined.shown.details["Start at 2210 Willow Bend Ct, Sunvale"], /remotely/);
+  assert.equal(declined.shown.details.Deposit, "None");
+  assert.match(declined.shown.details["Moves with you"], /AutoPay/);
+  await App.page.refreshAccount();
+  assert.equal(App.page.customer.scheduledMove, null, "declining schedules nothing");
+
+  const { receipt } = await runConfirmed(reg, "request_move", { type: "transfer", moveDate, newAddressId: "P-2210" }, true);
+  assert.equal(receipt.status, "succeeded");
+  assert.match(receipt.result.receipt.confirmation, /^SO-\d{6}$/);
+  assert.equal(App.page.customer.scheduledMove.start.address, "2210 Willow Bend Ct, Sunvale");
+  const totals = App.page.impact.totals();
+  assert.equal(totals.truckRolls, 2);
+  assert.equal(totals.minutes, 10);
+});
+
+test("request_move: occupied, out-of-area and second moves are refused without a dialog", async () => {
+  const reg = await registry();
+  const again = await runConfirmed(reg, "request_move", { type: "stop", moveDate: App.page.customer.moveDates.earliest }, true);
+  assert.match(again.shown.refusal, /already a move scheduled/);
+  App.page.signOut();
+  assert.equal((await App.page.signIn("maria.lopez", "demo-maria")).ok, true);
+  const moveDate = App.page.customer.moveDates.earliest;
+  const taken = await runConfirmed(reg, "request_move", { type: "transfer", moveDate, newAddressId: "P-1105" }, true);
+  assert.match(taken.shown.refusal, /active under another customer/);
+  const away = await runConfirmed(reg, "request_move", { type: "transfer", moveDate, newAddressId: "X-0018" }, true);
+  assert.match(away.shown.refusal, /outside the Southwest Valley Power service area/);
 });

@@ -25,6 +25,8 @@ class SiteActions {
     actions.register(SiteActions.payBillAction());
     actions.register(SiteActions.setProgramAction());
     actions.register(SiteActions.setUpArrangementAction());
+    actions.register(SiteActions.findAddressAction());
+    actions.register(SiteActions.requestMoveAction());
   }
 
   /**
@@ -217,6 +219,57 @@ class SiteActions {
   /** Set up the arrangement through the page's own operation. */
   static setUpArrangement(args) {
     return App.page.setUpArrangement(args.months);
+  }
+
+  /** Read: look up service addresses (public; no account data). */
+  static findAddressAction() {
+    return {
+      name: "find_service_address",
+      description: "Look up a service address in Southwest Valley Power's directory. Returns up to 5 matches, each with an addressId, the address, the meter type and whether it is available for a move-in, with a note. Use it before a move to get the addressId of the new address. It needs no sign-in.",
+      effect: "read",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["query"],
+        properties: {
+          query: { type: "string", minLength: 3, maxLength: 80, description: "Street number and name as the visitor gave it, such as 2210 Willow Bend." },
+        },
+      },
+      execute: SiteActions.findAddress,
+    };
+  }
+
+  /** Look up addresses through the page's own operation. */
+  static findAddress(args) {
+    return App.page.findAddress(args.query);
+  }
+
+  /**
+   * Irreversible: schedule a move. The browser shows the visitor what happens at each
+   * address, the final bill estimate, any deposit and the programs first.
+   */
+  static requestMoveAction() {
+    return {
+      name: "request_move",
+      description: "Schedule a move for the signed-in visitor: transfer service to a new address in our area (stop at the current address and start at the new one on the same date), or stop service. moveDate must be within customer.moveDates. For a transfer, newAddressId comes from website_find_service_address and must be available for a move-in. The browser shows the visitor the details to confirm. Returns the service order number, or ok false with the site's reason.",
+      effect: "irreversible",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["type", "moveDate"],
+        properties: {
+          type: { type: "string", enum: ["transfer", "stop"], description: "transfer = moving within our service area; stop = leaving it." },
+          moveDate: { type: "string", minLength: 10, maxLength: 10, description: "Date as YYYY-MM-DD." },
+          newAddressId: { type: "string", description: "For a transfer: the addressId from website_find_service_address." },
+        },
+      },
+      execute: SiteActions.requestMove,
+    };
+  }
+
+  /** Schedule the move through the page's own operation. */
+  static requestMove(args) {
+    return App.page.requestMove(args.type, args.moveDate, args.newAddressId);
   }
 }
 

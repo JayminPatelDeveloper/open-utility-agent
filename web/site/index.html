@@ -25,9 +25,9 @@
         <a href="#/account" data-nav="account">My account</a>
         <a href="#/bill" data-nav="bill">My bill</a>
         <a href="#/pay" data-nav="pay">Pay</a>
+        <a href="#/move" data-nav="move">Move</a>
         <a href="#/impact" data-nav="impact">Impact</a>
         <span class="soon" title="Coming in the next build piece">Outages</span>
-        <span class="soon" title="Coming in the next build piece">Start / stop</span>
       </nav>
       <div class="auth">
         <div id="auth-signed-out">
@@ -72,12 +72,13 @@
       <section id="view-home" aria-labelledby="home-title">
         <div class="hero">
           <h1 id="home-title">Power your day. Manage your service in one place.</h1>
-          <p>See your bill, pay it, set up a payment arrangement and manage programs, on the page or with our assistant. Outages and moving service are coming soon.</p>
+          <p>See your bill, pay it, set up a payment arrangement, manage programs and move your service, on the page or with our assistant. Outages are coming soon.</p>
         </div>
         <div class="tiles">
           <a class="tile" href="#/account"><strong>My account</strong><span>Balance, due date, meter and programs</span></a>
           <a class="tile" href="#/bill"><strong>My bill</strong><span>Usage, charges and why your bill changed</span></a>
           <a class="tile" href="#/pay"><strong>Pay</strong><span>Pay today or spread a past-due balance over a few months</span></a>
+          <a class="tile" href="#/move"><strong>Move</strong><span>Move your service or stop it; smart meters switch remotely</span></a>
           <a class="tile" href="#/impact"><strong>Impact</strong><span>Calls and truck rolls self-service avoids</span></a>
         </div>
         <section class="card" aria-labelledby="status-title">
@@ -264,6 +265,62 @@
             <dl class="facts" id="pay-receipt-facts"></dl>
             <p id="pay-receipt-note" class="note"></p>
             <button id="pay-done" type="button">Done</button>
+          </section>
+        </div>
+      </section>
+
+      <section id="view-move" aria-labelledby="move-title" hidden>
+        <h1 id="move-title">Moving?</h1>
+        <p>Move your service to a new address in our area, or stop it if you're leaving. Smart meters are read and switched remotely, with no visit.</p>
+        <div id="move-signed-out" class="card">
+          <p>Sign in to move or stop your service.</p>
+          <button id="move-signin" type="button" class="primary">Sign in</button>
+        </div>
+        <div id="move-area" hidden>
+          <section id="move-scheduled" class="card" aria-labelledby="move-scheduled-title" hidden>
+            <h2 id="move-scheduled-title">Your scheduled move</h2>
+            <div id="move-scheduled-body"></div>
+            <p class="muted small">To change or cancel it, call 1-800-555-0123 (fictional).</p>
+          </section>
+          <section id="move-form-card" class="card" aria-labelledby="move-form-title">
+            <h2 id="move-form-title">Tell us about your move</h2>
+            <form id="move-form" novalidate>
+              <fieldset class="choices">
+                <legend>What do you need?</legend>
+                <label class="choice"><input type="radio" name="move-type" value="transfer" checked> <span><strong>Move</strong> to a new address in our area</span></label>
+                <label class="choice"><input type="radio" name="move-type" value="stop"> <span><strong>Stop service</strong>: I'm leaving the area</span></label>
+              </fieldset>
+              <div id="move-address-block">
+                <label for="move-address">New address</label>
+                <div class="row search-row">
+                  <input id="move-address" type="search" autocomplete="off" placeholder="Street number and name, such as 2210 Willow">
+                  <button id="move-search" type="button">Find</button>
+                </div>
+                <fieldset id="move-matches" class="choices" hidden>
+                  <legend class="sr-only">Matching addresses</legend>
+                </fieldset>
+                <p id="move-search-status" class="muted small" role="status"></p>
+                <p class="muted small">Demo addresses: 2210 Willow Bend Ct and 640 Cottonwood Loop (smart meters), 731 Quail Run Ave (standard meter), 1105 Sage Hill Dr (occupied), 18 Ridgeline Trl (outside our area).</p>
+              </div>
+              <label for="move-date">Move date</label>
+              <input id="move-date" type="date">
+              <p id="move-date-help" class="muted small"></p>
+              <p id="move-error" class="error" role="alert"></p>
+              <button id="move-review-btn" type="submit" class="primary">Review move</button>
+            </form>
+          </section>
+          <section id="move-review" class="card review" aria-labelledby="move-review-title" hidden>
+            <h2 id="move-review-title">Review your move</h2>
+            <div id="move-review-body"></div>
+            <div class="row">
+              <button id="move-confirm" type="button" class="primary">Schedule move</button>
+              <button id="move-change" type="button" class="link-button">Change</button>
+            </div>
+          </section>
+          <section id="move-receipt" class="card receipt-card" aria-labelledby="move-receipt-title" role="status" hidden>
+            <h2 id="move-receipt-title">Move scheduled</h2>
+            <div id="move-receipt-body"></div>
+            <button id="move-done" type="button">Done</button>
           </section>
         </div>
       </section>

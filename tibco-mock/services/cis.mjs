@@ -10,6 +10,8 @@
 import { createHash } from "node:crypto";
 import { CUSTOMERS, DEMO_CREDENTIALS, findByAccount } from "../data/customers.mjs";
 import { buildBills, TARIFF } from "../data/billing.mjs";
+import { findPremise } from "../data/premises.mjs";
+import { utilityMidnight } from "../data/clock.mjs";
 import { fail, ok } from "./envelope.mjs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -23,6 +25,19 @@ export const PROGRAMS = Object.freeze(["AUTOPAY", "PAPERLESS", "BUDGET_BILLING",
  * arrangement is kept, the past-due balance is no longer past due and a pending
  * disconnection is cancelled.
  */
+/**
+ * Move (service order) policy (fictional). A smart meter is read and switched remotely at
+ * 12:01 am on any day; a standard (legacy) meter needs a technician on a business day.
+ */
+export const MOVE_RULES = Object.freeze({
+  types: Object.freeze(["TRANSFER", "STOP"]),
+  minDaysAhead: 1,
+  maxDaysAhead: 60,
+  depositMonths: 2,               // deposit = this many months of the average bill
+  remoteTime: "12:01 am",
+  fieldWindow: "8 am and 5 pm",
+});
+
 export const ARRANGEMENT_RULES = Object.freeze({
   months: Object.freeze([2, 3, 4, 6]),
   downPaymentShare: 0.2,          // of the past-due balance, rounded up to whole dollars
@@ -32,7 +47,7 @@ export const ARRANGEMENT_RULES = Object.freeze({
 
 /** Today's date at midnight UTC as YYYY-MM-DD, plus an offset in days. */
 function isoDate(offsetDays, now = new Date()) {
-  const base = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const base = utilityMidnight(now);
   return new Date(base + offsetDays * DAY_MS).toISOString().slice(0, 10);
 }
 
@@ -210,6 +225,8 @@ export function getAccountSummary(accountNumber, now = new Date(), ledger = []) 
       },
       arrangement: state.arrangement,
       arrangementOffer: arrangementOffer(state),
+      serviceOrder: serviceOrder(customer, state, ledger, now),
+      moveWindow: { earliest: isoDate(MOVE_RULES.minDaysAhead, now), latest: isoDate(MOVE_RULES.maxDaysAhead, now) },
       programs: state.programs,
       bankOnFile: { ...account.bankOnFile },
     },
@@ -410,4 +427,161 @@ export function postArrangement(accountNumber, input, ledger = [], now = new Dat
   const q = check.quote;
   const entry = { t: "ARR", id: confirmationId("ARR", key), n: q.months, dp: q.downPaymentCents, a: q.arrangedCents, d: isoDate(0, now), k: key };
   return ok("CIS", "CreatePaymentArrangement", { duplicate: false, entry, confirmation: entry.id, ...q });
+}
+
+// ---------------------------------------------------------------------------
+// Moves: transfer service to a new address, or stop service (service orders).
+
+function utcDay(iso) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(iso)) ? Date.parse(`${iso}T00:00:00Z`) : NaN;
+}
+
+/** The date itself on a weekday, otherwise the following Monday. */
+function nextBusinessDay(iso) {
+  let t = utcDay(iso);
+  while ([0, 6].includes(new Date(t).getUTCDay())) t += DAY_MS;
+  return new Date(t).toISOString().slice(0, 10);
+}
+
+/** How the meter at one address is read or switched for a move. */
+function meterVisit(premise, action, moveDate) {
+  const smart = premise.meterType === "AMI";
+  return {
+    premiseId: premise.premiseId,
+    address: `${premise.line1}, ${premise.city}`,
+    meterType: premise.meterType,
+    action,                                   // STOP or START
+    method: smart ? "REMOTE" : "FIELD",
+    date: smart ? moveDate : nextBusinessDay(moveDate),
+    window: smart ? MOVE_RULES.remoteTime : MOVE_RULES.fieldWindow,
+    accessNeeded: !smart,
+  };
+}
+
+/** Everything a move would involve; shared by the quote, the post and the account summary. */
+function moveDetails(customer, state, type, moveDate, premise) {
+  const account = customer.account;
+  const current = findPremise(account.premise.premiseId) ?? { ...account.premise, meterType: account.meter.type };
+  const from = meterVisit({ ...current, meterType: account.meter.type }, "STOP", moveDate);
+  const to = type === "TRANSFER" ? meterVisit(premise, "START", moveDate) : null;
+
+  // Final bill estimate: recent daily cost × days from the end of the last bill to the read.
+  const latest = state.bills[state.bills.length - 1];
+  const dailyCents = latest.totalCents / latest.days;
+  const usageDays = Math.max(0, Math.round((utcDay(from.date) - utcDay(latest.periodEnd)) / DAY_MS));
+  const usageEstimateCents = Math.round(dailyCents * usageDays);
+  const unpaidCents = state.billing.currentBalanceCents;
+
+  // Deposit for the new address: waived for customers in good standing.
+  const recent = state.bills.slice(-12);
+  const averageCents = recent.reduce((s, b) => s + b.totalCents, 0) / recent.length;
+  const goodStanding = state.billing.pastDueCents === 0 && !account.collections.disconnectNotice;
+  const deposit = type !== "TRANSFER"
+    ? null
+    : goodStanding
+      ? { required: false, amountCents: 0, reason: "Waived: your account is in good standing." }
+      : {
+          required: true,
+          amountCents: Math.ceil((averageCents * MOVE_RULES.depositMonths) / 100) * 100,
+          reason: "Required because of a past-due balance or a disconnection notice in the last 12 months. It is added to your first bill at the new address and returned after 12 months of on-time payments.",
+        };
+
+  const enrolled = PROGRAMS.filter((p) => state.programs[p]);
+  const programs = type === "TRANSFER"
+    ? {
+        carryOver: enrolled.filter((p) => p !== "BUDGET_BILLING"),
+        notes: enrolled.includes("BUDGET_BILLING") ? ["Budget billing is recalculated for the new address."] : [],
+      }
+    : {
+        carryOver: [],
+        notes: [
+          ...(state.programs.AUTOPAY ? ["AutoPay pays the final bill, then ends."] : []),
+          "All programs end with the final bill.",
+        ],
+      };
+
+  return {
+    type,
+    moveDate,
+    from,
+    to,
+    finalBill: {
+      usageDays,
+      usageEstimateCents,
+      unpaidCents,
+      totalEstimateCents: usageEstimateCents + unpaidCents,
+      basedOn: "recent daily use; the actual amount comes from the meter read",
+      deliveredBy: state.programs.PAPERLESS ? "EMAIL" : "MAIL",
+      email: customer.email,
+      mailTo: type === "TRANSFER" ? to.address : "the service address (the post office forwards it)",
+    },
+    deposit,
+    programs,
+  };
+}
+
+/** Checks a move request. Returns { refusal } or { details, premise }. */
+function checkMove(customer, input, ledger, now) {
+  const state = accountState(customer, ledger, now);
+  if (ledger.some((e) => e.t === "SVC")) {
+    return { refusal: ["3404", "There is already a move scheduled on this account. Contact us to change it."] };
+  }
+  const type = String(input?.type ?? "").toUpperCase();
+  if (!MOVE_RULES.types.includes(type)) {
+    return { refusal: ["3400", "Choose whether you are moving within our service area or stopping service."] };
+  }
+  const date = String(input?.moveDate ?? "");
+  const day = utcDay(date);
+  const earliest = utcDay(isoDate(MOVE_RULES.minDaysAhead, now));
+  const latest = utcDay(isoDate(MOVE_RULES.maxDaysAhead, now));
+  if (Number.isNaN(day) || day < earliest || day > latest) {
+    return { refusal: ["3401", `Choose a move date from ${isoDate(MOVE_RULES.minDaysAhead, now)} to ${isoDate(MOVE_RULES.maxDaysAhead, now)}.`] };
+  }
+  let premise = null;
+  if (type === "TRANSFER") {
+    premise = findPremise(String(input?.newPremiseId ?? ""));
+    if (!premise) return { refusal: ["3402", "Choose the new address from the address search."] };
+    if (premise.premiseId === customer.account.premise.premiseId) {
+      return { refusal: ["3403", "That is your current address. Choose the address you are moving to."] };
+    }
+    if (premise.status === "OUT_OF_AREA") {
+      return { refusal: ["3402", `${premise.line1}, ${premise.city} is outside the Southwest Valley Power service area. Stop service here and contact the utility that serves the new address.`] };
+    }
+    if (premise.status !== "VACANT") {
+      return { refusal: ["3402", `Service at ${premise.line1}, ${premise.city} is active under another customer. A move-in there needs their stop date first; contact us.`] };
+    }
+  }
+  return { details: moveDetails(customer, state, type, date, premise), premise };
+}
+
+/** QuoteServiceOrder: what a move would involve, with no side effects. */
+export function quoteMove(accountNumber, input, ledger = [], now = new Date()) {
+  const customer = findByAccount(accountNumber);
+  if (!customer) return fail("CIS", "QuoteServiceOrder", "2001", "Account not found.");
+  const check = checkMove(customer, input, ledger, now);
+  if (check.refusal) return fail("CIS", "QuoteServiceOrder", ...check.refusal);
+  return ok("CIS", "QuoteServiceOrder", check.details);
+}
+
+/** CreateServiceOrder: schedules the move, once per idempotency key. */
+export function postMove(accountNumber, input, ledger = [], now = new Date()) {
+  const customer = findByAccount(accountNumber);
+  if (!customer) return fail("CIS", "CreateServiceOrder", "2001", "Account not found.");
+  const key = String(input?.idempotencyKey ?? "");
+  if (key.length < 8) return fail("CIS", "CreateServiceOrder", "3100", "An idempotency key is required.");
+  const existing = ledger.find((e) => e.t === "SVC" && e.k === key);
+  if (existing) return ok("CIS", "CreateServiceOrder", { duplicate: true, entry: existing, confirmation: existing.id });
+  const check = checkMove(customer, input, ledger, now);
+  if (check.refusal) return fail("CIS", "CreateServiceOrder", ...check.refusal);
+  const d = check.details;
+  const entry = { t: "SVC", id: confirmationId("SO", key), o: d.type, p: check.premise?.premiseId ?? null, m: d.moveDate, d: isoDate(0, now), k: key };
+  return ok("CIS", "CreateServiceOrder", { duplicate: false, entry, confirmation: entry.id, ...d });
+}
+
+/** The scheduled move on the account, if any, for the account summary. */
+function serviceOrder(customer, state, ledger) {
+  const e = ledger.find((x) => x.t === "SVC");
+  if (!e) return null;
+  const premise = e.p ? findPremise(e.p) : null;
+  return { id: e.id, status: "SCHEDULED", createdDate: e.d, ...moveDetails(customer, state, e.o, e.m, premise) };
 }
