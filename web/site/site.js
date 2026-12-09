@@ -84,7 +84,8 @@ export class AssistantMount {
       booted.engine.onConsent = AssistantMount.consent;
       // Without a key the chat cannot answer yet. This is the same test as the
       // runtime's "API key required" badge in runtime/ui.js.
-      const needsKey = !booted.engine.mockLLM
+      AssistantMount.usingFreeModel = AssistantMount.usingFreeModel || booted.engine.publisherFundedLLM === true;
+      const needsKey = !booted.engine.mockLLM && !booted.engine.publisherFundedLLM
         && (!booted.engine.byokKey || booted.engine.byokKey === "demo");
       status.textContent = needsKey
         ? "Assistant needs your AI provider key. Add it in AI model settings below."
@@ -107,8 +108,15 @@ export class AssistantMount {
   /**
    * The site's free demo model, for a visitor with no AI key of their own.
    *
+   * The token request also sets the session cookie that the publisher-funded router
+   * (agent-manifest.json llm_router.base_url) checks. Where this page is served from that
+   * router's site, the runtime calls it with no key, so no boot options are needed. Where
+   * it is not (local development), the page passes the token as the key for its own
+   * /api/llm instead.
+   *
    * :param siteBase: This site's base URL.
-   * :return: Boot options {byokKey, router, model}, or null to use the visitor's own setup.
+   * :return: Boot options {byokKey, router, model}, {} for the published router, or null
+   *   to use the visitor's own setup.
    */
   static async freeModel(siteBase) {
     try {
@@ -117,12 +125,18 @@ export class AssistantMount {
       if (own.key && own.key !== "demo") {
         return null;
       }
-      const response = await fetch(new URL("api/assistant/token", siteBase), { cache: "no-store" });
+      const response = await fetch(new URL("api/assistant/token", siteBase), { cache: "no-store", credentials: "same-origin" });
       const offer = await response.json();
       if (!offer.ok || !offer.available) {
         return null;
       }
-      return { byokKey: offer.token, router: new URL(offer.router, siteBase).href, model: offer.model };
+      const router = new URL(offer.router, siteBase).href;
+      const manifest = await (await fetch(new URL("agent-manifest.json", siteBase), { cache: "no-store" })).json();
+      const published = manifest.llm_router?.publisher_funded === true ? String(manifest.llm_router.base_url || "") : "";
+      if (published.replace(/\/$/, "") === router.replace(/\/$/, "")) {
+        return {};
+      }
+      return { byokKey: offer.token, router, model: offer.model };
     } catch {
       return null;
     }

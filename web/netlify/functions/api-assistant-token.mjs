@@ -1,12 +1,19 @@
-// Netlify Function: GET /api/assistant/token (a guest token for the site's free demo model).
+// Netlify Function: GET /api/assistant/token. Starts the visitor's session with the site's
+// free demo model: an HttpOnly cookie for /api/llm, and the same token in the body for
+// local development, where the page passes it to the runtime as its key.
 
-import { issueAssistantToken } from "../../wrapper/llm.mjs";
+import { issueAssistantToken, sessionCookie } from "../../wrapper/llm.mjs";
 import { json } from "../../wrapper/http.mjs";
 
 export default async (req) => {
   if (req.method !== "GET") return json({ ok: false, reason: "method_not_allowed" }, 405);
   const { status, body } = issueAssistantToken(process.env);
-  return json(body, status);
+  const response = json(body, status);
+  if (body.available) {
+    const secure = new URL(req.url).protocol === "https:" || req.headers.get("x-forwarded-proto") === "https";
+    response.headers.append("Set-Cookie", sessionCookie(body.token, secure));
+  }
+  return response;
 };
 
 // Per visitor IP: a page load asks once; this leaves room for reloads.

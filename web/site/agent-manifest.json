@@ -24,6 +24,7 @@
   ],
   "llm_router": {
     "base_url": "https://southwest-valley-power.netlify.app/api/llm",
+    "publisher_funded": true,
     "mock": false,
     "byok_router": "https://api.otari.ai/api/v1"
   },

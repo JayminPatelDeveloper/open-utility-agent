@@ -78,7 +78,8 @@ test("refused: no token, a forged or expired token, another site's prompt, provi
   const old = issueAssistantToken(env, new Date(Date.now() - 7 * 3600 * 1000)).body.token;
   const expired = await chat(old, { messages: [SYSTEM] });
   assert.equal(expired.status, 401);
-  assert.match((await expired.json()).error.message, /expired\. Reload the page/);
+  assert.match(expired.headers.get("content-type"), /^text\/plain/, "the runtime shows a publisher-funded router's plain text as it is");
+  assert.match(await expired.text(), /expired\. Reload the page/);
   assert.equal(seen.length, before, "none of these reached the provider");
 
   const { token } = await (await site("/api/assistant/token")).json();
@@ -88,7 +89,26 @@ test("refused: no token, a forged or expired token, another site's prompt, provi
 
   const broke = await chat(token, { messages: [SYSTEM, { role: "user", content: "make it fail" }] });
   assert.equal(broke.status, 429);
-  assert.match((await broke.json()).error.message, /busy or out of credit/);
+  assert.match(await broke.text(), /busy or out of credit/);
+});
+
+test("the token request starts a cookie session that the proxy accepts with no key (publisher-funded mode)", async () => {
+  const r = await site("/api/assistant/token");
+  const cookie = r.headers.get("set-cookie");
+  assert.match(cookie, /^swvp_llm=[^;]+; Path=\/api\/llm; Max-Age=21600; HttpOnly; SameSite=Strict/);
+  assert.ok(!/Secure/.test(cookie), "no Secure flag on plain http (local development)");
+  const before = seen.length;
+  const ok = await site("/api/llm/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookie.split(";")[0] },
+    body: JSON.stringify({ stream: true, messages: [SYSTEM, { role: "user", content: "hi" }] }),
+  });
+  assert.equal(ok.status, 200);
+  await ok.text();
+  assert.equal(seen.length, before + 1);
+  assert.equal(seen.at(-1).auth, `Bearer ${FAKE_KEY}`, "the provider still gets only the server's key");
+  const noSession = await site("/api/llm/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: [SYSTEM] }) });
+  assert.equal(noSession.status, 401);
 });
 
 test("without OTARI_API_KEY the site offers no free model", () => {
@@ -110,6 +130,7 @@ test("the manifest publishes the site's default router; visitors' own keys still
   const manifest = JSON.parse(await readFile(new URL("../web/site/agent-manifest.json", import.meta.url), "utf8"));
   assert.equal(manifest.llm_router.base_url, "https://southwest-valley-power.netlify.app/api/llm");
   assert.equal(manifest.llm_router.mock, false);
+  assert.equal(manifest.llm_router.publisher_funded, true, "the runtime calls it with no key and never asks for one");
   assert.equal(manifest.llm_router.byok_router, "https://api.otari.ai/api/v1");
   const network = JSON.parse(await readFile(new URL("../web/site/southwest_valley_power.network.json", import.meta.url), "utf8"));
   const { DEFAULT_LLM_MODEL } = await import("../web/wrapper/llm.mjs");

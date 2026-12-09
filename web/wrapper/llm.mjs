@@ -1,9 +1,13 @@
 // SWVP API wrapper: the site's free demo model.
 //
-// Visitors without their own AI key get a short-lived guest token from
-// /api/assistant/token. The browser runtime sends it to this site's router at /api/llm
-// instead of to a provider, and this proxy forwards the call to Otari with the server's
-// key (OTARI_API_KEY), which never reaches the browser.
+// agent-manifest.json marks /api/llm as the site's publisher-funded router
+// (llm_router.publisher_funded, spec "Default inference"), so the runtime calls it with no
+// key and never asks the visitor for one. The page first gets a short-lived guest token
+// from /api/assistant/token, set as an HttpOnly cookie scoped to /api/llm: that is the
+// browser's own session with this site. Where the page's address is not the published
+// router (local development), the page passes the token to the runtime as its key
+// instead, and it arrives as a Bearer header. This proxy forwards the call to Otari with
+// the server's key (OTARI_API_KEY), which never reaches the browser.
 //
 // Limits: one fixed model, a cap on reply tokens and request size, calls only from this
 // site's assistant (its system prompt must be present), a token that expires, and
@@ -16,6 +20,7 @@ import { signPayload, verifyPayload } from "./session.mjs";
 export const DEFAULT_LLM_BASE_URL = "https://api.otari.ai/api/v1";
 export const DEFAULT_LLM_MODEL = "openai/gpt-oss-120b";
 export const TOKEN_HOURS = 6;
+export const COOKIE_NAME = "swvp_llm";
 const DEFAULT_MAX_TOKENS = 2048;
 const MAX_BODY_BYTES = 300 * 1024;
 const UPSTREAM_TIMEOUT_MS = 90 * 1000;
@@ -32,11 +37,20 @@ function settings(env) {
   };
 }
 
+/**
+ * A refusal in plain text: the runtime shows a publisher-funded router's plain-text
+ * answer to the visitor as it is.
+ */
 function problem(status, reason, message) {
-  return new Response(JSON.stringify({ error: { type: reason, message } }), {
+  return new Response(message, {
     status,
-    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Refusal": reason },
   });
+}
+
+/** The Set-Cookie value that carries a guest token to /api/llm only. */
+export function sessionCookie(token, secure) {
+  return `${COOKIE_NAME}=${token}; Path=/api/llm; Max-Age=${TOKEN_HOURS * 3600}; HttpOnly; SameSite=Strict${secure ? "; Secure" : ""}`;
 }
 
 /**
@@ -56,9 +70,17 @@ export function issueAssistantToken(env, now = new Date()) {
   };
 }
 
-function checkToken(env, req, now) {
+/** The guest token from the Bearer header (local development) or the session cookie. */
+function guestToken(req) {
   const m = (req.headers.get("authorization") || "").match(/^Bearer\s+(.+)$/i);
-  const payload = m ? verifyPayload(m[1].trim(), env, "llm") : null;
+  if (m) return m[1].trim();
+  const cookie = (req.headers.get("cookie") || "").split(/;\s*/).find((c) => c.startsWith(`${COOKIE_NAME}=`));
+  return cookie ? cookie.slice(COOKIE_NAME.length + 1) : null;
+}
+
+function checkToken(env, req, now) {
+  const token = guestToken(req);
+  const payload = token ? verifyPayload(token, env, "llm") : null;
   if (!payload) return "This site's free assistant needs a fresh start. Reload the page.";
   if (typeof payload.exp !== "number" || payload.exp <= now.getTime()) {
     return "This site's free assistant session expired. Reload the page.";

@@ -102,19 +102,28 @@ Visitors who have not set up their own AI key get the site's free demo model, so
 try the assistant without signing up anywhere. The browser never sees the provider key:
 
 ```
-browser runtime ──Bearer <guest token>──▶ /api/llm/chat/completions (SWVP wrapper)
-                                            ──Bearer OTARI_API_KEY──▶ Otari
+browser runtime ──no key; session cookie──▶ /api/llm/chat/completions (SWVP wrapper)
+                                              ──Bearer OTARI_API_KEY──▶ Otari
 ```
 
-- `GET /api/assistant/token` gives the page a signed guest token (6 hours). The page passes
-  it, the router `/api/llm` and the model to the runtime's `boot()` only when the visitor has
-  no saved key of their own (`web/site/site.js`, `AssistantMount.freeModel`).
+- `agent-manifest.json` marks `/api/llm` as the site's **publisher-funded** router
+  (`llm_router.publisher_funded: true`), the runtime's supported way for a site to pay for
+  its default model: it calls `base_url` with no key and never asks the visitor for one.
+- On load, when the visitor has no saved key of their own, the page calls
+  `GET /api/assistant/token` (`web/site/site.js`, `AssistantMount.freeModel`). It sets a
+  signed guest token (6 hours) as an HttpOnly, SameSite=Strict cookie scoped to `/api/llm`:
+  the browser's own session with the site, which the proxy checks.
+- **Local development:** the page's address is not the published router, so the page
+  passes the same token to the runtime's `boot()` as its key for the local `/api/llm`, and
+  it arrives as a Bearer header. The proxy accepts either.
 - The proxy (`web/wrapper/llm.mjs`) uses one fixed model (`openai/gpt-oss-120b`), caps each
   reply at 2,048 tokens and each request at 300 KB, forwards only the fields the runtime
   needs, and refuses calls whose system prompt is not this site's assistant. Netlify
   rate-limits both functions per visitor IP (`rateLimit` in their config).
 - `agent-manifest.json` publishes it as the site's default router (`llm_router.base_url`, the
-  live `/api/llm`); `byok_router` stays Otari for visitors who bring their own key. This is the
+  live `/api/llm`); `byok_router` stays Otari for visitors who bring their own key (the
+  runtime never sends a visitor's key to a publisher-funded router). Partner networks the
+  site calls run on the same router. This is the
   spec's "site-provided default router and model with optional BYOK"
   (`docs/worldwide_agentic_web_mvp_spec.md` in the agentic-web repo).
 - The real spending cap is the Otari wallet or limit on the key: keep its balance small.
@@ -133,7 +142,8 @@ npm test
 
 After changing the agent (`web/site/southwest_valley_power.hocon` or
 `web/site/agent-manifest.json`), rebuild the generated agent files. This uses the
-`agentic-web` repo cloned next to this folder (`~/hackathon/agentic-web`):
+`agentic-web` repo cloned next to this folder (`~/hackathon/agentic-web`). Keep it current
+(`git -C ../agentic-web pull`): the check needs its runtime to support `publisher_funded`.
 
 ```bash
 npm run build:agent    # writes the network JSON, agent-mcp.json, .well-known/ and bridge/
@@ -215,7 +225,8 @@ open-utility-agent/
 │  │  ├─ southwest_valley_power.hocon   agent network source
 │  │  ├─ agent-manifest.json, links.json
 │  │  ├─ southwest_valley_power.network.json, agent-mcp.json, .well-known/, bridge/  (generated)
-│  │  └─ runtime/            Cognizant agentic-web runtime (copied unchanged)
+│  │  └─ runtime/            Cognizant agentic-web runtime (copied unchanged from
+│  │                         skills/agentify-website/runtime at agentic-web 349b090, Dec 8, 2026)
 │  ├─ wrapper/               portable API wrapper: tibco-client, session (tokens + quotes), ledger, masking,
 │  │                         auth, account, billing, programs, payments, moves, outages, llm, health
 │  ├─ netlify/functions/     thin handlers → wrapper (/api/health, /api/auth/login, /api/account/summary,
