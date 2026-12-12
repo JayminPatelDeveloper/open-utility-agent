@@ -37,6 +37,16 @@ const CONTACT = Object.freeze({
   emergency: "For downed, sparking or damaged lines: stay at least 35 feet away and call 911, then 1-800-555-0199 (fictional, 24/7).",
 });
 
+// Partner sites whose assistants this site's assistant can ask, after the visitor agrees.
+// The page links to them too (index.html, Move section).
+const PARTNERS = Object.freeze([
+  Object.freeze({
+    name: "City of Sunvale Utilities",
+    offers: "Water, sewer, trash and recycling inside Sunvale; moving an existing City customer's services to a new Sunvale home. A separate demo site with its own sign-in.",
+    link: "https://city-of-sunvale.netlify.app/",
+  }),
+]);
+
 const PROGRAM_LABELS = Object.freeze({
   autopay: "AutoPay",
   paperless: "Paperless billing",
@@ -126,6 +136,7 @@ class PortalPage {
         : ["outages: the current outage list, outage status for any address in our area, and reporting an outage at an address", "looking up whether a service address is in our area", "the Impact page", "signing in on the page to see an account summary"],
       comingSoon: [...COMING_SOON],
       contact: { ...CONTACT },
+      partnerSites: PARTNERS.map((p) => ({ ...p })),
     };
   }
 

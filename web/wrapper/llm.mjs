@@ -10,7 +10,7 @@
 // the server's key (OTARI_API_KEY), which never reaches the browser.
 //
 // Limits: one fixed model, a cap on reply tokens and request size, calls only from this
-// site's assistant (its system prompt must be present), a token that expires, and
+// site's assistant or a partner assistant it calls (the system prompt must name one), a token that expires, and
 // per-IP rate limits in the functions' Netlify config. The real money cap is the Otari
 // wallet or spending limit on the key.
 
@@ -25,7 +25,9 @@ const DEFAULT_MAX_TOKENS = 2048;
 const MAX_BODY_BYTES = 300 * 1024;
 const UPSTREAM_TIMEOUT_MS = 90 * 1000;
 /** The front agent's prompt always names the site; other uses of the proxy are refused. */
-const SITE_MARKER = "Southwest Valley Power";
+// The assistants this free model serves: this site's, and the partner networks it calls
+// (a partner's network runs in the visitor's browser on this site's router).
+const SITE_MARKERS = Object.freeze(["Southwest Valley Power", "City of Sunvale Utilities"]);
 
 function settings(env) {
   const maxTokens = Number(env.LLM_MAX_TOKENS);
@@ -115,8 +117,8 @@ export async function proxyChatCompletions(env, req, { fetchImpl = fetch, now = 
   }
   const messages = Array.isArray(input?.messages) ? input.messages : null;
   if (!messages?.length) return problem(400, "bad_request", "No messages.");
-  const fromThisSite = messages.some((m) => m?.role === "system" && typeof m.content === "string" && m.content.includes(SITE_MARKER));
-  if (!fromThisSite) return problem(403, "not_this_site", "This free model serves only the Southwest Valley Power assistant.");
+  const fromThisSite = messages.some((m) => m?.role === "system" && typeof m.content === "string" && SITE_MARKERS.some((marker) => m.content.includes(marker)));
+  if (!fromThisSite) return problem(403, "not_this_site", "This free model serves only the Southwest Valley Power assistant and the partner assistants it calls.");
 
   // Only these fields pass through; the model and the reply limit are the site's.
   const body = {

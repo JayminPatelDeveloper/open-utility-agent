@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>City of Sunvale Utilities · Water, sewer, trash (fictional demo)</title>
+  <meta name="description" content="City of Sunvale Utilities is a fictional city water, sewer and trash utility used to demonstrate open agentic websites working together. All data is synthetic.">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/app.js"></script>
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+  <p class="demo-banner">Fictional city for a demo. No real people, accounts or services.</p>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <a class="brand" href="#/home" aria-label="City of Sunvale Utilities home">
+        <svg class="logo" viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M24 4 C24 4 10 20 10 29 a14 14 0 0 0 28 0 C38 20 24 4 24 4 Z" fill="#1d5fa3"/>
+          <path d="M17 31 a7 7 0 0 0 7 7" stroke="#ffffff" stroke-width="3" fill="none" stroke-linecap="round"/>
+          <rect x="4" y="42" width="40" height="3" rx="1.5" fill="#2f7d4f"/>
+        </svg>
+        <span><strong>City of Sunvale Utilities</strong><small>Water · Sewer · Trash · Recycling</small></span>
+      </a>
+      <nav class="main-nav" aria-label="Main">
+        <a href="#/home" data-nav="home">Home</a>
+        <a href="#/account" data-nav="account">My City account</a>
+        <a href="#/move" data-nav="move">Moving</a>
+        <a href="#/trash" data-nav="trash">Trash day</a>
+        <a href="#/fees" data-nav="fees">Fees and rules</a>
+      </nav>
+      <div class="auth">
+        <div id="auth-signed-out">
+          <button id="signin-toggle" type="button" aria-expanded="false" aria-controls="signin-panel">Sign in</button>
+        </div>
+        <div id="auth-signed-in" hidden>
+          <span id="auth-who" class="who"></span>
+          <button id="signout" type="button" class="link-button">Sign out</button>
+        </div>
+      </div>
+    </div>
+    <div id="signin-panel" class="signin-panel" hidden>
+      <div class="wrap">
+        <form id="signin-form" class="signin-form" novalidate>
+          <h2>Sign in to your City utility account</h2>
+          <p class="muted small">This is your City of Sunvale login. It is separate from your electric company's.</p>
+          <label for="signin-email">Email</label>
+          <input id="signin-email" name="email" type="email" autocomplete="username" maxlength="120" required>
+          <label for="signin-password">Password</label>
+          <input id="signin-password" name="password" type="password" autocomplete="current-password" maxlength="200" required>
+          <p id="signin-error" class="error" role="alert"></p>
+          <div class="row">
+            <button id="signin-submit" type="submit" class="primary">Sign in</button>
+            <span class="muted small">Forgot password? (not available in this demo)</span>
+          </div>
+          <hr>
+          <label for="signin-demo">Demo: use a demo City customer</label>
+          <select id="signin-demo">
+            <option value="">Choose a demo customer…</option>
+            <option value="priya.shah@example.com">Priya S. · 512 Juniper Ridge Rd, moving soon</option>
+            <option value="james.carter@example.com">James C. · past-due balance</option>
+            <option value="maria.lopez@example.com">Maria L. · paperless</option>
+          </select>
+        </form>
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap layout">
+    <main id="main" tabindex="-1">
+      <section id="section-home" data-section="home">
+        <div class="hero">
+          <h1>Water, sewer, trash and recycling for Sunvale</h1>
+          <p>Check your City utility account, find your trash day, and move your City services when you move within Sunvale, on this page or with our assistant.</p>
+        </div>
+        <div class="cards">
+          <a class="card" href="#/move"><h2>Moving within Sunvale?</h2><p>Move water, sewer, trash and recycling to your new home in one step. Sign in first.</p></a>
+          <a class="card" href="#/trash"><h2>When is trash day?</h2><p>Look up the weekly trash day and recycling week for any Sunvale address.</p></a>
+          <a class="card" href="#/fees"><h2>Fees and rules</h2><p>Transfer fee, deposits, move dates and what happens on moving day.</p></a>
+        </div>
+        <div class="panel">
+          <h2>Contact</h2>
+          <p id="contact-line"></p>
+        </div>
+      </section>
+
+      <section id="section-account" data-section="account" hidden>
+        <h1>My City account</h1>
+        <div id="account-signed-out" class="panel">
+          <p>Sign in to see your City utility account.</p>
+          <button type="button" class="primary" data-open-signin>Sign in</button>
+        </div>
+        <div id="account-signed-in" hidden>
+          <dl id="account-summary" class="summary"></dl>
+          <div id="account-transfer" class="panel" hidden></div>
+        </div>
+      </section>
+
+      <section id="section-move" data-section="move" hidden>
+        <h1>Move your City services</h1>
+        <p>For City customers moving to another home inside Sunvale. Water, sewer, trash and recycling all move together. New to Sunvale? Call customer service (not available online in this demo).</p>
+        <div id="move-signed-out" class="panel">
+          <p>Sign in to your City account to move your services.</p>
+          <button type="button" class="primary" data-open-signin>Sign in</button>
+        </div>
+        <div id="move-scheduled" class="panel" hidden></div>
+        <form id="move-form" class="panel" novalidate hidden>
+          <p id="move-from" class="muted"></p>
+          <label for="move-address">New home in Sunvale</label>
+          <input id="move-address" autocomplete="off" maxlength="80" placeholder="Start typing the street address" aria-describedby="move-address-help">
+          <p id="move-address-help" class="muted small">Choose the address from the list.</p>
+          <ul id="move-matches" class="matches" role="listbox" aria-label="Matching addresses"></ul>
+          <label for="move-date">Move date</label>
+          <input id="move-date" type="date">
+          <p class="muted small" id="move-date-help"></p>
+          <p id="move-error" class="error" role="alert"></p>
+          <div id="move-quote"></div>
+          <button id="move-submit" type="submit" class="primary" disabled>Move my City services</button>
+        </form>
+        <div id="move-receipt" class="panel receipt" hidden></div>
+      </section>
+
+      <section id="section-trash" data-section="trash" hidden>
+        <h1>Trash day lookup</h1>
+        <form id="trash-form" class="panel" novalidate>
+          <label for="trash-address">Sunvale street address</label>
+          <input id="trash-address" autocomplete="off" maxlength="80" placeholder="For example: 2210 Willow">
+          <button type="submit" class="primary">Look up</button>
+          <div id="trash-result" aria-live="polite"></div>
+        </form>
+      </section>
+
+      <section id="section-fees" data-section="fees" hidden>
+        <h1>Fees and rules for moving</h1>
+        <dl id="fees-list" class="summary"></dl>
+      </section>
+
+      <p class="footer-note">City of Sunvale Utilities is fictional, made for the Open Agentic Web Challenge. All people, addresses and accounts are synthetic.
+        <button id="demo-reset" type="button" class="link-button">Reset demo data</button></p>
+    </main>
+
+    <aside class="assistant-col" aria-label="Assistant">
+      <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+        <h2 id="assistant-heading">Ask the City</h2>
+        <p>Ask about your City account, trash day, fees, or moving your City services.</p>
+        <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
+        <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+        <div id="agent-app">
+          <div data-ns-slot="header"></div>
+          <div class="assistant-panels">
+            <div data-ns-slot="chat"></div>
+            <div data-ns-slot="agents"></div>
+          </div>
+          <div data-ns-slot="settings"></div>
+        </div>
+      </section>
+    </aside>
+  </div>
+</body>
+</html>

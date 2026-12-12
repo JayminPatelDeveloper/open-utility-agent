@@ -9,6 +9,12 @@ Customers can self-serve on the page or with an AI assistant that runs in their 
 explain a bill, pay, enroll in programs, set up a payment arrangement, start/stop/transfer
 service, and check or report outages. An Impact panel counts the calls and truck rolls avoided.
 
+A second fictional site, **City of Sunvale Utilities** (water, sewer, trash, recycling), has
+its own page, its own sign-in and its own assistant. When a customer moving within Sunvale
+asks SWVP's assistant to move their water too, SWVP's agent asks the City's agent, after the
+customer agrees on a consent card. The customer signs in to their **City** account and picks
+the new home in the **City's own window**; SWVP's chat gets back only a confirmation number.
+
 ## Architecture
 
 ```
@@ -25,6 +31,32 @@ Browser ──► SWVP Web (static) ──/api/*──► API wrapper ──HTTP
 
 The browser never calls TIBCO. For a real utility, only `TIBCO_BASE_URL` and `TIBCO_SERVICE_KEY` change.
 
+### Partner site: City of Sunvale Utilities (`city/`, Netlify site #3)
+
+```
+Visitor's browser, on SWVP's page
+  SWVP agent ──consent card──► City agent (the City's published network, run in this browser)
+                                 ├─ get_city_services: public fees and rules (hidden frame on the City's origin)
+                                 └─ move_city_services: opens the City's own window ──► City sign-in → pick new home → confirm
+  SWVP chat ◄── confirmation number, date, trash day, fee (no account, email or address)
+```
+
+- **One layer.** The City is a static site: page, assistant and rules share one module,
+  `city/site/js/city-store.js`. Its fictional accounts ship with the site; a sign-in and any
+  move are kept in the browser's storage for the City's origin only, which the City's page and
+  its window share and SWVP's page cannot read. A real city would check passwords on its own
+  server; for a demo with synthetic data this is the honest simplification.
+- **What crosses between agents.** Only the request text the visitor sees on the card
+  (no names, addresses or account numbers), the City's public facts, and the result
+  (confirmation number and dates). Personal details go from the visitor straight to the City,
+  in the City's window. `sly_data` (private context) is not used: nothing in a static site
+  could use it at the other end without a coded tool or an MCP server.
+- **Who may call.** `city/site/js/partners.js` lists SWVP's live origin; the City's bridge
+  shares its read and its move window with that origin only (never `*`).
+- **Model.** Called from SWVP, the City's network runs on SWVP's model (the free demo model or
+  the visitor's own key); SWVP's proxy also accepts the City assistant's prompt. On the City's
+  own site, the assistant uses the visitor's own key.
+
 ## Run it on your laptop (Windows, Git Bash)
 
 Needs Node.js 22 or newer. No `npm install` is needed yet.
@@ -35,6 +67,9 @@ node scripts/dev.mjs
 ```
 
 Open http://127.0.0.1:8888/. The **System check** card should show all three tiers **Up**.
+The City partner site runs at the same time on **http://localhost:8890/**: another host name,
+so the browser treats it as another site, as on the web. The repository's files name the live
+sites; the dev server swaps in the local addresses as it serves them.
 Stop with **Ctrl+C**.
 
 ### Try it
@@ -87,6 +122,16 @@ Stop with **Ctrl+C**.
   (standard meter → new ticket; planned outage on his street), and signed out → 1105 Sage
   Hill Dr (linked to outage OUT-2041 in Copper Creek). Data: `tibco-mock/data/outages.mjs`;
   services: `tibco-mock/services/oms.mjs` (OMS + MDMS meter ping).
+- **Move your City water too** (as Priya): ask SWVP's assistant "I'm moving to 2210 Willow Bend
+  Ct on January 20. Can you move my City water too?" Allow the **City of Sunvale Utilities**
+  card, click **Open** when the chat asks, then in the City's window sign in with the demo City
+  customer **Priya S.** (`priya.shah@example.com` / `sunvale-priya`, a different login from
+  SWVP's), type `2210 willow`, pick the address and select **Move my City services**. The chat
+  gets the confirmation number. Open the City site: Priya is signed in there too, with the move
+  on **My City account**. Try a Saturday to see the City's own refusal, and **Reset demo data**
+  on the City site to start again. City demo logins: `priya.shah@example.com` / `sunvale-priya`,
+  `james.carter@example.com` / `sunvale-james` (past due: $75 deposit), `maria.lopez@example.com`
+  / `sunvale-maria`.
 - **Demo sandbox:** there is no database. Each visitor's payments, program changes, arrangements, moves and outage reports live in
   a ledger inside their signed session token; the wrapper sends it to the mock TIBCO with
   every call. Signing out (or a new sign-in) starts fresh.
@@ -148,9 +193,12 @@ After changing the agent (`web/site/southwest_valley_power.hocon` or
 ```bash
 npm run build:agent    # writes the network JSON, agent-mcp.json, .well-known/ and bridge/
 npm run check:agent    # validates without changing anything
+npm run build:city     # the same for the City site (city/site/city_of_sunvale_utilities.hocon)
+npm run check:city
 ```
 
-Never edit the generated files or `web/site/runtime/` by hand.
+Never edit the generated files or the `runtime/` folders by hand. Both sites carry the same
+runtime copy.
 
 ## Put it on GitHub (one time)
 
@@ -172,7 +220,7 @@ git push -u origin main
 
 The first push opens a browser window to sign in to GitHub. Approve it.
 
-## Deploy to Netlify (one time, two sites from the same repo)
+## Deploy to Netlify (one time, three sites from the same repo)
 
 Generate a service key and keep it handy (it goes into both sites):
 
@@ -202,6 +250,16 @@ node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
 
 If you add or change an environment variable after a deploy, go to **Deploys → Trigger deploy → Deploy site**
 so the functions pick it up.
+
+### Site #3: City of Sunvale Utilities (static partner site)
+1. **Add new project → Import an existing project → GitHub →** `open-utility-agent` again.
+2. **Base directory:** `city`. No environment variables and no functions.
+3. **Deploy**, then rename it to `city-of-sunvale`, so its address is
+   `https://city-of-sunvale.netlify.app` (SWVP's agent names that address). If the name is
+   taken, pick another and replace `https://city-of-sunvale.netlify.app` everywhere in the
+   repository, then rebuild both networks (`npm run build:agent`, `npm run build:city`).
+4. Check: open `https://city-of-sunvale.netlify.app/`, then ask SWVP's live assistant to move
+   Priya's City water.
 
 ## Keep Netlify credits low
 
@@ -244,7 +302,11 @@ open-utility-agent/
 │  │                         /esb/oms/status, /esb/oms/outage-reports)
 │  ├─ public/                info page
 │  └─ netlify.toml
-├─ scripts/dev.mjs           local server for both tiers (no installs)
+├─ city/                    Netlify site #3 (base directory: city): City of Sunvale Utilities, static
+│  └─ site/                  index.html, styles.css, _headers, js/ (city-data, city-store, app, partners),
+│                            site-actions.js, site.js, city_of_sunvale_utilities.hocon, agent-manifest.json,
+│                            bridge/bridge-actions.js + transfer-window.js (shared with SWVP), runtime/ (same copy)
+├─ scripts/dev.mjs           local server for all three sites (no installs)
 ├─ tests/                    node --test suites
 └─ LICENSE                   Apache-2.0
 ```

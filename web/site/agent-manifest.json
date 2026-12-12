@@ -18,7 +18,8 @@
         "Turn on paperless billing.",
         "I'm moving to 2210 Willow Bend Ct next month.",
         "Can I spread my past-due balance over a few months?",
-        "My power is out."
+        "My power is out.",
+        "I'm moving to 2210 Willow Bend Ct. Can you move my City water too?"
       ]
     }
   ],
@@ -28,11 +29,13 @@
     "mock": false,
     "byok_router": "https://api.otari.ai/api/v1"
   },
-  "allowed_peers": [],
+  "allowed_peers": [
+    "https://city-of-sunvale.netlify.app"
+  ],
   "peer_policy": {
     "mode": "closed",
     "deny_origins": [],
-    "note": "Local agents and page-local actions only."
+    "note": "Calls only the partner sites in allowed_peers, after the visitor agrees, plus page-local actions."
   },
   "agent_mcp": {
     "protocol": "nsdeploy-agent-mcp/v1",

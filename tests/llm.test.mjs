@@ -87,6 +87,13 @@ test("refused: no token, a forged or expired token, another site's prompt, provi
   assert.equal(other.status, 403);
   assert.equal(seen.length, before, "another use of the proxy never reached the provider");
 
+  // A partner network SWVP calls (the City's) runs on this router too.
+  const partner = await chat(token, { messages: [{ role: "system", content: "You are the assistant of City of Sunvale Utilities." }, { role: "user", content: "Move City services on 2027-01-20." }] });
+  assert.equal(partner.status, 200);
+  await partner.text();
+  const partnerCalls = seen.length - before;
+  assert.equal(partnerCalls, 1, "the City's assistant reached the provider");
+
   const broke = await chat(token, { messages: [SYSTEM, { role: "user", content: "make it fail" }] });
   assert.equal(broke.status, 429);
   assert.match(await broke.text(), /busy or out of credit/);

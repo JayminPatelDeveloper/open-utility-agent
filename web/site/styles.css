@@ -228,3 +228,6 @@ body > dialog.assistant-review summary { cursor: pointer; color: var(--muted); }
 .outage-item.planned { border-left-color: #c58a12; }
 .outage-item p { margin: 4px 0 0; }
 #outage-own-row button { margin-bottom: 6px; }
+
+/* A note about a partner site (the City of Sunvale) */
+.partner-note { background: #eef5fb; border-left: 4px solid #1d5fa3; border-radius: 6px; padding: 10px 14px; }

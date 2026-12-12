@@ -4,6 +4,12 @@
 //
 //   SWVP Web + API wrapper  → http://127.0.0.1:8888
 //   Mock TIBCO              → http://127.0.0.1:8889
+//   City of Sunvale (partner, static) → http://localhost:8890
+//
+// The City is opened under another host name (localhost, not 127.0.0.1), so the browser
+// treats it as a different site, as on the web: the consent card shows, and each site
+// keeps its own storage and sign-in. The repository's files name the live sites; this
+// server swaps in the local addresses as it serves them (LOCAL_REWRITES below).
 //
 // It mimics what Netlify does: serves each site's publish folder and routes requests to
 // the Netlify Functions whose `config.path` matches. Settings come from web/.env.local and
@@ -46,6 +52,7 @@ function readEnvFile(file) {
 /** Loads every function module in a folder and returns [{ pattern, handler }]. */
 async function loadFunctions(dir) {
   const routes = [];
+  if (!existsSync(dir)) return routes;
   for (const name of (await readdir(dir)).filter((f) => f.endsWith(".mjs"))) {
     const mod = await import(pathToFileURL(path.join(dir, name)).href);
     const routePath = mod.config?.path;
@@ -103,7 +110,22 @@ function extraHeaders(rel) {
   return {};
 }
 
-async function serveStatic(res, publishDir, urlPath) {
+// Live addresses in the repository's files, and the local ones this server serves instead.
+export const LIVE = Object.freeze({
+  swvp: "https://southwest-valley-power.netlify.app",
+  city: "https://city-of-sunvale.netlify.app",
+});
+const TEXT_TYPES = new Set([".html", ".js", ".mjs", ".json", ".css"]);
+
+/** Applies [from, to] pairs to a text file's content. */
+function rewrite(buffer, rewrites, ext) {
+  if (!rewrites?.length || !TEXT_TYPES.has(ext)) return buffer;
+  let text = buffer.toString("utf8");
+  for (const [from, to] of rewrites) text = text.split(from).join(to);
+  return Buffer.from(text, "utf8");
+}
+
+async function serveStatic(res, publishDir, urlPath, rewrites = []) {
   let rel = decodeURIComponent(urlPath.split("?")[0]);
   if (rel.endsWith("/")) rel += "index.html";
   const file = path.resolve(publishDir, "." + rel);
@@ -114,16 +136,16 @@ async function serveStatic(res, publishDir, urlPath) {
   try {
     if (!(await stat(file)).isFile()) throw new Error("not a file");
     res.writeHead(200, { "Content-Type": MIME[path.extname(file)] || "application/octet-stream", "Cache-Control": "no-store", ...extraHeaders(rel) });
-    res.end(await readFile(file));
+    res.end(rewrite(await readFile(file), rewrites, path.extname(file)));
   } catch {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }).end("Not found");
   }
 }
 
-async function startSite({ label, siteDir, publish, port, host }) {
+async function startSite({ label, siteDir, publish, port, host, openAs = host, rewrites = [] }) {
   const publishDir = path.join(siteDir, publish);
   const routes = await loadFunctions(path.join(siteDir, "netlify", "functions"));
-  const origin = `http://${host}:${port}`;
+  const origin = `http://${openAs}:${port}`;
   const server = http.createServer(async (req, res) => {
     try {
       const urlPath = new URL(req.url, origin).pathname;
@@ -133,7 +155,7 @@ async function startSite({ label, siteDir, publish, port, host }) {
         const response = await route.handler(await toWebRequest(req, origin), { params });
         await sendWebResponse(res, response);
       } else {
-        await serveStatic(res, publishDir, urlPath);
+        await serveStatic(res, publishDir, urlPath, rewrites);
       }
     } catch (err) {
       console.error(`[${label}]`, err);
@@ -146,13 +168,16 @@ async function startSite({ label, siteDir, publish, port, host }) {
 
 /**
  * Starts both tiers. Used by `node scripts/dev.mjs` and by the end-to-end test.
- * @param {{webPort?: number, tibcoPort?: number, host?: string, quiet?: boolean, env?: object}} [opts]
+ * @param {{webPort?: number, tibcoPort?: number, cityPort?: number, host?: string, quiet?: boolean, env?: object}} [opts]
  *   env: settings applied last, so tests can point the free model at a fake provider.
  */
 export async function startDev(opts = {}) {
   const host = opts.host ?? "127.0.0.1";
   const webPort = opts.webPort ?? 8888;
   const tibcoPort = opts.tibcoPort ?? 8889;
+  const cityPort = opts.cityPort ?? webPort + 2;
+  const webOrigin = `http://${host}:${webPort}`;
+  const cityOrigin = `http://localhost:${cityPort}`;
 
   const tibcoEnv = readEnvFile(path.join(ROOT, "tibco-mock", ".env.local"));
   const webEnv = readEnvFile(path.join(ROOT, "web", ".env.local"));
@@ -165,11 +190,20 @@ export async function startDev(opts = {}) {
   }, opts.env ?? {});
 
   const tibco = await startSite({ label: "tibco-mock", siteDir: path.join(ROOT, "tibco-mock"), publish: "public", port: tibcoPort, host });
-  const web = await startSite({ label: "web", siteDir: path.join(ROOT, "web"), publish: "site", port: webPort, host });
+  const web = await startSite({
+    label: "web", siteDir: path.join(ROOT, "web"), publish: "site", port: webPort, host,
+    rewrites: [[LIVE.city, cityOrigin]],
+  });
+  // The City binds to the same address but is opened as "localhost": another site.
+  const city = await startSite({
+    label: "city", siteDir: path.join(ROOT, "city"), publish: "site", port: cityPort, host, openAs: "localhost",
+    rewrites: [[`"${LIVE.swvp}",`, `"${LIVE.swvp}",\n  "${webOrigin}",`]],
+  });
 
   if (!opts.quiet) {
     console.log(`SWVP Web + API wrapper → ${web.origin}   (functions: ${web.routes.join(", ")})`);
     console.log(`Mock TIBCO             → ${tibco.origin}   (functions: ${tibco.routes.join(", ")})`);
+    console.log(`City of Sunvale        → ${city.origin}   (partner site, static)`);
     console.log(process.env.OTARI_API_KEY
       ? `Free demo model        → on (${process.env.LLM_MODEL || "openai/gpt-oss-120b"}; key from web/.env.local or your shell)`
       : "Free demo model        → off (add OTARI_API_KEY to web/.env.local to turn it on)");
@@ -178,7 +212,8 @@ export async function startDev(opts = {}) {
   return {
     webOrigin: web.origin,
     tibcoOrigin: tibco.origin,
-    close: () => Promise.all([web.server, tibco.server].map((s) => new Promise((r) => s.close(r)))),
+    cityOrigin: city.origin,
+    close: () => Promise.all([web.server, tibco.server, city.server].map((s) => new Promise((r) => s.close(r)))),
   };
 }
 

@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "city_of_sunvale_utilities",
+      "front_man": "sunvale_utilities_desk",
+      "aliases": [
+        "city_of_sunvale_utilities",
+        "sunvale_utilities_desk"
+      ],
+      "url": "city_of_sunvale_utilities"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

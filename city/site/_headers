@@ -1,0 +1,21 @@
+# Netlify headers for City of Sunvale Utilities (see the agentify-website skill, "Static hosting").
+# Other agent sites may read the public agent files.
+/agent-manifest.json
+  Access-Control-Allow-Origin: *
+/city_of_sunvale_utilities.network.json
+  Access-Control-Allow-Origin: *
+/links.json
+  Access-Control-Allow-Origin: *
+/agent-mcp.json
+  Access-Control-Allow-Origin: *
+/.well-known/nsdeploy.json
+  Access-Control-Allow-Origin: *
+/.well-known/nsdeploy-agent.json
+  Access-Control-Allow-Origin: *
+# The runtime's coded-tool worker runs with no network and no extra scripts.
+/runtime/sandbox-worker.js
+  Content-Security-Policy: default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'
+# Every page: basic hardening. bridge/ must stay frameable, so no X-Frame-Options here.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

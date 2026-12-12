@@ -1,0 +1,83 @@
+{
+  "brand": "City of Sunvale Utilities Assistant",
+  "networks": [
+    {
+      "name": "city_of_sunvale_utilities",
+      "front_man": "sunvale_utilities_desk",
+      "hocon": "./city_of_sunvale_utilities.network.json",
+      "description": "City water, sewer, trash and recycling for Sunvale: trash days, fees, your City account, and moving your City services (a fictional demo city).",
+      "tags": [
+        "agentified-website",
+        "water-utility",
+        "city-services"
+      ],
+      "sample_queries": [
+        "When is trash day at 2210 Willow Bend Ct?",
+        "What does it cost to move my City water to a new home?",
+        "Move my City services to 2210 Willow Bend Ct on January 20.",
+        "I'm new to Sunvale. Can I start water service here?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local agents and page-local actions only. Partner sites in bridge/ may call this network."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "city_of_sunvale_utilities",
+    "front_man": "sunvale_utilities_desk",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#1d5fa3"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "city_of_sunvale_utilities",
+        "front_man": "sunvale_utilities_desk",
+        "aliases": [
+          "city_of_sunvale_utilities",
+          "sunvale_utilities_desk"
+        ],
+        "url": "city_of_sunvale_utilities"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_city_state",
+      "get_city_services",
+      "find_city_address",
+      "go_to_section",
+      "open_sign_in",
+      "transfer_service",
+      "move_city_services"
+    ]
+  }
+}
