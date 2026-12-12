@@ -108,6 +108,7 @@ test("bridge: one public read and one write window, for named partners only", ()
   assert.equal(write.confirmsInWindow, true);
   assert.deepEqual(Object.keys(write.inputSchema.properties), ["moveDate"], "the agent gives only the date");
   assert.match(write.description, /never ask for City login details, account numbers or addresses/);
+  assert.match(write.description, /even if it looks wrong/);
   assert.equal(shared.get_city_services.effect, "read");
   // The page's own read has the same name and input.
   const page = collect(registerPage);
@@ -115,12 +116,14 @@ test("bridge: one public read and one write window, for named partners only", ()
   assert.equal(page.move_city_services, undefined, "the write is shared through the bridge only");
 });
 
-test("bridge: a refused date gets the City's reason before any window", () => {
-  const real = new CityStore({ storage: new MemoryStorage() });
-  const saturday = real.nextWeekday(CityStore.addDays(real.moveDates().earliest, 1), "Saturday");
-  const result = TransferWindow.start({ moveDate: saturday }, { callerOrigin: LIVE.swvp });
-  assert.equal(result.ok, false);
-  assert.match(result.reason, /weekday/);
+test("bridge: a wrong date never stops the move; the window shows why and the visitor picks another", () => {
+  const s = store();
+  assert.deepEqual(TransferWindow.initialDate(s, "2027-01-20"), { moveDate: "2027-01-20", note: "" });
+  const lastYear = TransferWindow.initialDate(s, "2026-01-20");
+  assert.equal(lastYear.moveDate, "2026-01-20");
+  assert.match(lastYear.note, /needs a change: The earliest move date/);
+  assert.match(TransferWindow.initialDate(s, "2027-01-23").note, /Saturday.*weekday/);
+  assert.deepEqual(TransferWindow.initialDate(s, "soon"), { moveDate: "", note: "The requested date needs a change: Give the move date as a calendar date." });
 });
 
 test("bridge: the calling assistant gets no account, email or address", () => {
@@ -154,6 +157,8 @@ test("SWVP calls the City after consent, and its proxy serves the City's assista
   assert.ok(hocon.includes(`"tools": [\n                "${url}"`), "partner tool");
   assert.ok(hocon.includes("{partner_rules}"));
   assert.match(hocon, /never put names, emails, phone numbers or booking codes in a request/i);
+  assert.match(hocon, /Never add an address, name or account/);
+  assert.match(hocon, /date copied from a tool result/);
   assert.match(text("../web/wrapper/llm.mjs"), /"City of Sunvale Utilities"/);
 });
 

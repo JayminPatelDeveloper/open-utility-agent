@@ -83,6 +83,17 @@ export class CityStore {
     return d.toISOString().slice(0, 10);
   }
 
+  /**
+   * The date itself when it is a weekday, else the next Monday.
+   */
+  static firstWeekday(iso) {
+    let day = iso;
+    while (["Saturday", "Sunday"].includes(CityStore.weekday(day))) {
+      day = CityStore.addDays(day, 1);
+    }
+    return day;
+  }
+
   static weekday(iso) {
     return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
   }
@@ -120,7 +131,7 @@ export class CityStore {
     }
     const dates = this.moveDates();
     if (iso < dates.earliest) {
-      return `The earliest move date is ${CityStore.readableDate(dates.earliest)}: the City needs one day's notice.`;
+      return `The earliest move date is ${CityStore.readableDate(CityStore.firstWeekday(dates.earliest))}: the City needs one day's notice and works Monday to Friday.`;
     }
     if (iso > dates.latest) {
       return `The City schedules moves up to ${CityData.RULES.maxDaysAhead} days ahead, until ${CityStore.readableDate(dates.latest)}.`;

@@ -23,7 +23,7 @@ export class TransferWindow {
   static definition() {
     return {
       name: "move_city_services",
-      description: "Move the visitor's City water, sewer, trash and recycling to their new home in Sunvale, in one call, for an existing City customer. Only when the visitor asks. Give only the move date. A window opens on the City's site, where the visitor signs in to their own City account and chooses the new home, so never ask for City login details, account numbers or addresses. It returns only once the visitor has confirmed or cancelled there: with ok true, the move is scheduled. Returns the confirmation number, the date and the new trash day, or ok false with the City's reason, such as the visitor cancelling.",
+      description: "Move the visitor's City water, sewer, trash and recycling to their new home in Sunvale, in one call, for an existing City customer. Only when the visitor asks. Give only the move date the visitor asked for, even if it looks wrong. A window opens on the City's site, where the visitor signs in to their own City account and chooses the new home, so never ask for City login details, account numbers or addresses. The visitor can change the date there. It returns only once the visitor has confirmed or cancelled there: with ok true, the move is scheduled. Returns the confirmation number, the date and the new trash day, or ok false with the City's reason, such as the visitor cancelling.",
       effect: "irreversible",
       availability: "bridge",
       callerOrigins: TransferWindow.CALLERS,
@@ -40,7 +40,7 @@ export class TransferWindow {
             format: "date",
             minLength: 10,
             maxLength: 10,
-            description: "Move date as YYYY-MM-DD: a weekday within the City's move dates from website_get_city_services.",
+            description: "The move date the visitor asked for, as YYYY-MM-DD. If it is not allowed, the visitor picks another date in the window.",
           },
         },
       },
@@ -49,26 +49,39 @@ export class TransferWindow {
   }
 
   /**
-   * Check the date with the City's rules, then show the window.
+   * Show the window. The date is only a suggestion: the visitor sees any problem with it
+   * next to the date field and picks another date there, so a wrong year or a weekend from
+   * the calling assistant never stops the move.
    *
    * :param args: The validated move date.
    * :param context: The bridge's call details, with the calling site's origin.
-   * :return: A refusal now, or a promise of the result or the visitor's cancel.
+   * :return: A promise of the result or the visitor's cancel.
    */
   static start(args, context) {
     const store = new CityStore();
-    const problem = store.dateProblem(args.moveDate);
-    if (problem) {
-      return { ok: false, reason: problem };
-    }
+    const date = TransferWindow.initialDate(store, args.moveDate);
     const state = {
       store: store,
-      moveDate: args.moveDate,
+      moveDate: date.moveDate,
+      dateNote: date.note,
       addressId: "",
       caller: TransferWindow.hostOf(context?.callerOrigin),
       done: false,
     };
     return new Promise(TransferWindow.show.bind(null, state));
+  }
+
+  /**
+   * The date to fill in, and what is wrong with the requested one ("" when nothing).
+   */
+  static initialDate(store, requested) {
+    const text = String(requested || "");
+    const wellFormed = /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(`${text}T12:00:00Z`));
+    const problem = store.dateProblem(text);
+    return {
+      moveDate: wellFormed ? text : "",
+      note: problem ? `The requested date needs a change: ${problem}` : "",
+    };
   }
 
   static show(state, resolve) {
@@ -113,7 +126,7 @@ export class TransferWindow {
     intro.append(
       TransferWindow.el("p", "Request from another site's assistant", "eyebrow"),
       TransferWindow.el("h1", "Move your City services"),
-      TransferWindow.el("p", `The assistant on ${state.caller} asked the City to move your water, sewer, trash and recycling to your new home on ${CityStore.readableDate(state.moveDate)}. Sign in and choose your new home here, not in the chat. That site's chat gets only a confirmation number and dates, never your City account or addresses.`, "muted"),
+      TransferWindow.el("p", `The assistant on ${state.caller} asked the City to move your water, sewer, trash and recycling to your new home${state.moveDate ? ` on ${CityStore.readableDate(state.moveDate)}` : ""}. Sign in and choose your new home and date here, not in the chat. That site's chat gets only a confirmation number and dates, never your City account or addresses.`, "muted"),
     );
     if (!account) {
       state.box.replaceChildren(intro, TransferWindow.signInForm(state));
@@ -200,12 +213,15 @@ export class TransferWindow {
     const matches = TransferWindow.el("ul", "", "matches");
     const error = TransferWindow.el("p", "", "error");
     error.setAttribute("role", "alert");
+    const dateNote = TransferWindow.el("p", state.dateNote, "error");
     const quoteBox = TransferWindow.el("div", "");
     const confirm = TransferWindow.el("button", "Move my City services", "primary");
     confirm.type = "submit";
     confirm.disabled = true;
     const update = () => {
       error.textContent = "";
+      const problem = state.store.dateProblem(date.value);
+      dateNote.textContent = problem && date.value === state.moveDate ? state.dateNote : (problem && date.value ? problem : "");
       quoteBox.replaceChildren();
       confirm.disabled = true;
       state.quote = null;
@@ -214,7 +230,11 @@ export class TransferWindow {
       }
       const review = state.store.quoteTransfer({ moveDate: date.value, addressId: state.addressId });
       if (!review.ok) {
-        error.textContent = review.reason;
+        if (review.field === "moveDate") {
+          dateNote.textContent = dateNote.textContent || review.reason;
+        } else {
+          error.textContent = review.reason;
+        }
         return;
       }
       state.quote = review.quote;
@@ -265,6 +285,7 @@ export class TransferWindow {
       TransferWindow.label("Move date", "tw-date"),
       date,
       TransferWindow.el("p", "A weekday. City crews read water meters Monday to Friday.", "muted small"),
+      dateNote,
       error,
       quoteBox,
       actions,
