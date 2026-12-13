@@ -17,6 +17,10 @@ export class AssistantMount {
   /**
    * The first chat message once the visitor has a key: what the assistant can do here.
    */
+  /** The status pill's two parts: which model is in use, and the account change. */
+  static modelNote = "";
+  static accountNote = "";
+
   static GREETING = "Hi! I can explain your bill, take a payment, spread a past-due balance over a few months, turn programs on or off, move or stop your service, and check or report outages. Moving within Sunvale? I can also ask the City of Sunvale to move your water. You confirm every change.";
 
   /**
@@ -87,11 +91,14 @@ export class AssistantMount {
       AssistantMount.usingFreeModel = AssistantMount.usingFreeModel || booted.engine.publisherFundedLLM === true;
       const needsKey = !booted.engine.mockLLM && !booted.engine.publisherFundedLLM
         && (!booted.engine.byokKey || booted.engine.byokKey === "demo");
-      status.textContent = needsKey
-        ? "Assistant needs your AI provider key. Add it in AI model settings below."
-        : AssistantMount.usingFreeModel
-          ? "Assistant connected, using this site's free demo model (limited use). To use your own AI key, open AI model settings."
-          : "Assistant connected to this page.";
+      if (needsKey) {
+        AssistantMount.setStatus("Add your AI provider key in ⚙ AI model settings below to start.", "warn");
+      } else {
+        AssistantMount.modelNote = AssistantMount.usingFreeModel
+          ? "✓ Ready · using this site's free AI model (limited use, no key needed)"
+          : "✓ Ready · using your own AI key";
+        AssistantMount.showStatus();
+      }
       if (!needsKey) {
         AssistantMount.greet();
       }
@@ -99,7 +106,7 @@ export class AssistantMount {
       return booted.engine;
     } catch (error) {
       // The page must keep working without the assistant.
-      status.textContent = "The assistant could not load. You can still use the page directly.";
+      AssistantMount.setStatus("The assistant could not load. You can still use the page directly.", "error");
       console.error("Assistant startup failed", error);
       return null;
     }
@@ -169,15 +176,13 @@ export class AssistantMount {
       last = now;
       if (!hadChat) {
         // Nothing to clear. Keep the status line truthful if it still talks about sign-in.
-        const status = document.querySelector("#assistant-status");
-        if (status && /^Signed (in|out)/.test(status.textContent)) {
-          status.textContent = now ? `Signed in as ${page.customer.name}. New chat.` : "Signed out.";
-        }
+        AssistantMount.accountNote = now ? `Signed in as ${AssistantMount.shortName(page)}` : "";
+        AssistantMount.showStatus(now ? "account" : "ok");
         return;
       }
       AssistantMount.startNewChat(now
-        ? `Signed in as ${page.customer.name}. The assistant started a new chat for this account.`
-        : "Signed out. The assistant started a new chat and cleared the earlier conversation.");
+        ? `Signed in as ${AssistantMount.shortName(page)} · new chat started for this account`
+        : "Signed out · earlier conversation cleared");
     });
   }
 
@@ -196,9 +201,33 @@ export class AssistantMount {
       // next New chat.
       AssistantMount.engine.resetHistory();
     }
+    AssistantMount.accountNote = note;
+    AssistantMount.showStatus("account");
+  }
+
+  /**
+   * The customer's short name without a trailing period ("Priya S"), so sentences built
+   * from it never end in "..".
+   */
+  static shortName(page) {
+    return String(page.customer?.name || "").replace(/\.+$/, "");
+  }
+
+  /**
+   * Show the model line and the account line together in the status pill.
+   *
+   * :param state: ok, account, warn or error (the pill's color).
+   */
+  static showStatus(state = "ok") {
+    const parts = [AssistantMount.modelNote, AssistantMount.accountNote].filter(Boolean);
+    AssistantMount.setStatus(parts.join("\n"), parts.length > 1 || state !== "ok" ? state : "ok");
+  }
+
+  static setStatus(text, state) {
     const status = document.querySelector("#assistant-status");
     if (status) {
-      status.textContent = note;
+      status.textContent = text;
+      status.dataset.state = state;
     }
   }
 

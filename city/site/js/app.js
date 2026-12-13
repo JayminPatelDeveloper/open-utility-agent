@@ -195,7 +195,10 @@ class CityUi {
       }
     });
     $("#signout").addEventListener("click", () => App.page.signOut());
-    $("#demo-reset").addEventListener("click", () => App.page.resetDemo());
+    $("#demo-reset").addEventListener("click", () => {
+      App.page.resetDemo();
+      $("#demo-reset-note").textContent = "Done: signed out of the City site and City moves in this browser cleared.";
+    });
     CityUi.wireMove();
     $("#trash-form").addEventListener("submit", (event) => {
       event.preventDefault();

@@ -55,7 +55,7 @@ Use a widget only when a choice helps. To show one, end the reply with one fence
 ```cruse-ui
 {"version":1,"components":[{"kind":"choice","id":"new_home","title":"Which address?","options":[{"title":"2210 Willow Bend Ct","value":"A-2210"}]}]}
 ```
-Never write a tool call as text, and never put JSON anywhere else in the reply.
+Never write a tool call as text, and never put JSON anywhere else in the reply. Never mention buttons or options "below" unless this reply shows them; to ask for another date, just ask.
 Do not ask the visitor to confirm an irreversible action in chat: the browser or the City's window asks them.
 """
         }

@@ -54,6 +54,8 @@ test("move dates: tomorrow to 60 days, weekdays only, in Sunvale time", () => {
   assert.equal(d.today, "2026-12-10");
   assert.equal(d.earliest, "2026-12-11");
   assert.equal(d.latest, "2027-02-08");
+  const friday = new CityStore({ storage: new MemoryStorage(), now: () => new Date("2026-12-12T01:00:00Z") }).moveDates();
+  assert.equal(friday.earliest, "2026-12-14", "tomorrow is a Saturday, so the earliest date is Monday");
   assert.match(s.dateProblem("2026-12-10"), /earliest/);
   assert.match(s.dateProblem("2027-02-09"), /60 days/);
   assert.match(s.dateProblem("2027-01-23"), /Saturday.*weekday/);

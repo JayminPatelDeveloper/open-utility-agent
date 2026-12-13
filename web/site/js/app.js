@@ -38,12 +38,16 @@ const CONTACT = Object.freeze({
 });
 
 // Partner sites whose assistants this site's assistant can ask, after the visitor agrees.
-// The page links to them too (index.html, Move section).
-const PARTNERS = Object.freeze([
+// One list for the assistant (getState().partnerSites) and the page (the home page's
+// "Connected services" panel and the Move page note), so both always agree.
+export const PARTNERS = Object.freeze([
   Object.freeze({
     name: "City of Sunvale Utilities",
     offers: "Water, sewer, trash and recycling inside Sunvale; moving an existing City customer's services to a new Sunvale home. A separate demo site with its own sign-in.",
     link: "https://city-of-sunvale.netlify.app/",
+    services: "Water, sewer, trash and recycling inside Sunvale",
+    assistantCan: "Give the City's moving fees and rules, and move your City services when you move within Sunvale. You sign in to your City account in the City's own window.",
+    tryAsking: "I'm moving to 2210 Willow Bend Ct on January 20. Can you move my City water too?",
   }),
 ]);
 
@@ -136,7 +140,7 @@ class PortalPage {
         : ["outages: the current outage list, outage status for any address in our area, and reporting an outage at an address", "looking up whether a service address is in our area", "the Impact page", "signing in on the page to see an account summary"],
       comingSoon: [...COMING_SOON],
       contact: { ...CONTACT },
-      partnerSites: PARTNERS.map((p) => ({ ...p })),
+      partnerSites: PARTNERS.map((p) => ({ name: p.name, offers: p.offers, link: p.link })),
     };
   }
 

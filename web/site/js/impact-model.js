@@ -11,6 +11,10 @@ export const DEFAULT_ASSUMPTIONS = Object.freeze({
   paperBillCost: 0.85,          // $ per printed and mailed bill
   annualContacts: 600000,       // customer contacts per year
   selfServiceShare: 0.15,       // share of contacts resolved by self-service
+  onlineMovesPerYear: 12000,    // start/stop/transfer requests finished online
+  smartMeterShare: 0.7,         // share of those homes with a smart meter (remote switching)
+  meterChecksPerYear: 3000,     // "power is out" reports where the smart meter shows power
+  paperlessSignupsPerYear: 6000, // customers who turn on paperless billing online
   handleMinutes: Object.freeze({
     payment: 4,
     program: 5,
@@ -29,6 +33,9 @@ export const TASK_LABELS = Object.freeze({
   outage_report: "Outage report",
   bill_question: "Bill question",
 });
+
+// Assumptions that are shares (0 to 1).
+const SHARES = new Set(["selfServiceShare", "smartMeterShare"]);
 
 export class ImpactModel {
   constructor() {
@@ -62,7 +69,7 @@ export class ImpactModel {
     const n = Number(value);
     if (!Number.isFinite(n) || n < 0) return false;
     if (key in this.assumptions.handleMinutes) this.assumptions.handleMinutes[key] = n;
-    else if (key in this.assumptions && key !== "handleMinutes") this.assumptions[key] = key === "selfServiceShare" ? Math.min(n, 1) : n;
+    else if (key in this.assumptions && key !== "handleMinutes") this.assumptions[key] = SHARES.has(key) ? Math.min(n, 1) : n;
     else return false;
     return true;
   }
@@ -85,7 +92,10 @@ export class ImpactModel {
     return { tasks: this.events.length, callsAvoided: this.events.length, minutes, truckRolls, paperBills, disconnects, dollars };
   }
 
-  /** Yearly projection from the contact volume and self-service share. */
+  /**
+   * Yearly projection from the assumptions only (not this session's tasks):
+   * contact-center time, field visits and paper bills avoided.
+   */
   projection() {
     const a = this.assumptions;
     const mins = Object.values(a.handleMinutes);
@@ -93,6 +103,16 @@ export class ImpactModel {
     const contacts = Math.round(a.annualContacts * a.selfServiceShare);
     const hours = Math.round((contacts * avgMinutes) / 60);
     const dollars = contacts * avgMinutes * a.costPerAgentMinute;
-    return { contacts, avgMinutes, hours, dollars };
+    // A move at a smart-meter home switches both meters remotely: 2 visits avoided.
+    // A "meter has power" check avoids sending a crew to a home-side problem.
+    const truckRolls = Math.round(a.onlineMovesPerYear * a.smartMeterShare * 2 + a.meterChecksPerYear);
+    const fieldDollars = truckRolls * a.truckRollCost;
+    const paperBills = Math.round(a.paperlessSignupsPerYear * 12);
+    const paperDollars = paperBills * a.paperBillCost;
+    return {
+      contacts, avgMinutes, hours, dollars,
+      truckRolls, fieldDollars, paperBills, paperDollars,
+      totalDollars: dollars + fieldDollars + paperDollars,
+    };
   }
 }

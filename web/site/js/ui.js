@@ -2,7 +2,7 @@
 // The assistant (site.js + site-actions.js) calls the same App.page methods, and every
 // change re-renders through App.page.onChange, so page and chat always agree.
 
-import { App } from "./app.js";
+import { App, PARTNERS } from "./app.js";
 import { TASK_LABELS } from "./impact-model.js";
 import { checkSystem } from "./status.js";
 
@@ -327,6 +327,11 @@ function renderImpact(impact) {
   $("proj-avg").textContent = `${p.avgMinutes.toFixed(1)} minutes`;
   $("proj-hours").textContent = `${num(p.hours)} hours`;
   $("proj-dollars").textContent = usd(p.dollars);
+  $("proj-trucks").textContent = num(p.truckRolls);
+  $("proj-field").textContent = usd(p.fieldDollars);
+  $("proj-paper").textContent = num(p.paperBills);
+  $("proj-paper-dollars").textContent = usd(p.paperDollars);
+  $("proj-total").textContent = usd(p.totalDollars);
 
   const form = $("imp-form");
   for (const input of form.querySelectorAll("input")) {
@@ -545,7 +550,34 @@ function wire() {
   });
 }
 
+/** The home page's "Connected services" panel, from the same list the assistant reads. */
+function renderPartners() {
+  const list = $("partner-list");
+  if (!list) return;
+  list.replaceChildren(...PARTNERS.map((p) => {
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = p.link;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = p.name;
+    const services = document.createElement("span");
+    services.className = "muted";
+    services.textContent = ` · ${p.services}`;
+    const can = document.createElement("p");
+    can.textContent = p.assistantCan;
+    const ask = document.createElement("p");
+    ask.className = "muted small";
+    ask.textContent = `Try asking our assistant: “${p.tryAsking}”`;
+    const head = document.createElement("strong");
+    head.append(link);
+    item.append(head, services, can, ask);
+    return item;
+  }));
+}
+
 App.page.onChange(render);
+renderPartners();
 wire();
 App.page.section = sectionFromHash();
 await App.page.init();

@@ -82,6 +82,12 @@
           <a class="tile" href="#/outages"><strong>Outages</strong><span>Current outages, check an address, report one; no sign-in needed</span></a>
           <a class="tile" href="#/impact"><strong>Impact</strong><span>Calls and truck rolls self-service avoids</span></a>
         </div>
+        <section class="card" id="connected-services" aria-labelledby="connected-title">
+          <h2 id="connected-title">Connected services</h2>
+          <p class="muted">Our assistant can ask these partner sites' assistants for you, only after you agree on a card in the chat.</p>
+          <ul id="partner-list" class="partners"></ul>
+          <p class="muted small">What is shared: only the short request you see on the card, never your name, address or account. Anything personal, such as a partner's sign-in, you enter on that partner's own site, in its own window.</p>
+        </section>
         <section class="card" aria-labelledby="status-title">
           <div class="card-head">
             <h2 id="status-title">System check</h2>
@@ -395,12 +401,19 @@
         <div class="grid2">
           <section class="card" aria-labelledby="imp-proj-title">
             <h2 id="imp-proj-title">Yearly projection</h2>
+            <p class="muted small">Based only on the assumptions on the right, not on this session. Edit them to see your utility's numbers.</p>
             <dl class="facts">
               <dt>Contacts handled by self-service</dt><dd id="proj-contacts"></dd>
               <dt>Average handle time</dt><dd id="proj-avg"></dd>
               <dt>Agent hours saved</dt><dd id="proj-hours"></dd>
               <dt>Contact-center savings</dt><dd id="proj-dollars"></dd>
+              <dt>Truck rolls avoided</dt><dd id="proj-trucks"></dd>
+              <dt>Field savings</dt><dd id="proj-field"></dd>
+              <dt>Paper bills avoided</dt><dd id="proj-paper"></dd>
+              <dt>Paper savings</dt><dd id="proj-paper-dollars"></dd>
+              <dt><strong>Total yearly savings</strong></dt><dd><strong id="proj-total"></strong></dd>
             </dl>
+            <p class="muted small">Truck rolls: online moves at smart-meter homes (both meters switched remotely, 2 visits each) plus "power is out" reports where the smart meter shows power (no crew sent). Paper: 12 bills a year per paperless sign-up.</p>
           </section>
           <section class="card" aria-labelledby="imp-assume-title">
             <h2 id="imp-assume-title">Assumptions (illustrative)</h2>
@@ -410,6 +423,10 @@
               <label>Paper bill cost ($) <input name="paperBillCost" type="number" min="0" step="0.05"></label>
               <label>Customer contacts per year <input name="annualContacts" type="number" min="0" step="1000"></label>
               <label>Self-service share (0–1) <input name="selfServiceShare" type="number" min="0" max="1" step="0.01"></label>
+              <label>Moves finished online per year <input name="onlineMovesPerYear" type="number" min="0" step="500"></label>
+              <label>Smart-meter share (0–1) <input name="smartMeterShare" type="number" min="0" max="1" step="0.05"></label>
+              <label>"Meter has power" checks per year <input name="meterChecksPerYear" type="number" min="0" step="100"></label>
+              <label>Paperless sign-ups per year <input name="paperlessSignupsPerYear" type="number" min="0" step="500"></label>
             </form>
             <button id="imp-reset" type="button" class="link-button">Reset to defaults</button>
           </section>
@@ -420,9 +437,13 @@
     <aside class="assistant-col" aria-label="Assistant">
       <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
         <h2 id="assistant-heading">Ask Southwest Valley Power</h2>
-        <p>Ask about your account, find your way around the site, or get help signing in.</p>
-        <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
-        <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+        <p class="assistant-intro">Ask about your bill, payments, moves and outages. Moving within Sunvale? It can also ask the City of Sunvale to move your water.</p>
+        <ul class="assistant-facts">
+          <li><strong>You decide.</strong> Anything that can't be undone, like a payment or a move, asks you first in this site's own pop-up.</li>
+          <li><strong>Privacy.</strong> Your messages and this page's data go to the AI model shown below. Your password and full bank details never do.</li>
+        </ul>
+        <p id="assistant-status" class="assistant-status" role="status" data-state="loading">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+        <p class="assistant-tip">Using your own AI key? If a free provider is busy, choose <strong>Delete setup</strong> in ⚙ AI model settings, then open a new tab, to go back to this site's free model.</p>
         <div id="agent-app">
           <div data-ns-slot="header"></div>
           <div class="assistant-panels">
