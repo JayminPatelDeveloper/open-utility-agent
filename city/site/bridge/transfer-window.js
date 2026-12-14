@@ -23,7 +23,7 @@ export class TransferWindow {
   static definition() {
     return {
       name: "move_city_services",
-      description: "Move the visitor's City water, sewer, trash and recycling to their new home in Sunvale, in one call, for an existing City customer. Only when the visitor asks. Give only the move date the visitor asked for, even if it looks wrong. A window opens on the City's site, where the visitor signs in to their own City account and chooses the new home, so never ask for City login details, account numbers or addresses. The visitor can change the date there. It returns only once the visitor has confirmed or cancelled there: with ok true, the move is scheduled. Returns the confirmation number, the date and the new trash day, or ok false with the City's reason, such as the visitor cancelling.",
+      description: "Move the visitor's City water, sewer, trash and recycling to their new home in Sunvale, in one call, for an existing City customer. Only when the visitor asks. Give a move date only if the request names one, even if it looks wrong. The calling site may share the new home and date privately; you never see them. A window opens on the City's site, where the visitor signs in to their own City account and checks or chooses the new home and date, so never ask for City login details, account numbers or addresses. It returns only once the visitor has confirmed or cancelled there: with ok true, the move is scheduled. Returns the confirmation number, the date and the new trash day, or ok false with the City's reason, such as the visitor cancelling.",
       effect: "irreversible",
       availability: "bridge",
       callerOrigins: TransferWindow.CALLERS,
@@ -33,20 +33,27 @@ export class TransferWindow {
       inputSchema: {
         type: "object",
         additionalProperties: false,
-        required: ["moveDate"],
         properties: {
           moveDate: {
             type: "string",
             format: "date",
             minLength: 10,
             maxLength: 10,
-            description: "The move date the visitor asked for, as YYYY-MM-DD. If it is not allowed, the visitor picks another date in the window.",
+            description: "Only if the request names a date: that date as YYYY-MM-DD. If it is not allowed, the visitor picks another date in the window.",
           },
         },
       },
+      // Private context (sly_data) from the calling site, such as Southwest Valley Power's
+      // scheduled move: the new home and the date. The runtime passes them outside the
+      // model's arguments, so no assistant reads them. They only fill in the form, which
+      // the visitor checks before confirming.
+      slyData: { reads: TransferWindow.SHARED },
       execute: TransferWindow.start,
     };
   }
+
+  /** The private fields this window accepts from the calling site. */
+  static SHARED = Object.freeze(["new_home_address", "move_date"]);
 
   /**
    * Show the window. The date is only a suggestion: the visitor sees any problem with it
@@ -58,17 +65,36 @@ export class TransferWindow {
    * :return: A promise of the result or the visitor's cancel.
    */
   static start(args, context) {
-    const store = new CityStore();
-    const date = TransferWindow.initialDate(store, args.moveDate);
-    const state = {
+    const state = TransferWindow.initialState(new CityStore(), args, context);
+    return new Promise(TransferWindow.show.bind(null, state));
+  }
+
+  /**
+   * The window's starting state. A date or new home shared privately by the calling site
+   * fills the form; the visitor still checks both and confirms. A date in the request is
+   * used only when nothing was shared.
+   *
+   * :param store: The City's store.
+   * :param args: The validated arguments, maybe with moveDate.
+   * :param context: The bridge's call details: the caller's origin and its private values.
+   */
+  static initialState(store, args, context) {
+    const shared = context?.slyData || {};
+    const sharedDate = typeof shared.move_date === "string" ? shared.move_date : "";
+    const sharedAddress = typeof shared.new_home_address === "string" ? shared.new_home_address.slice(0, 120) : "";
+    const date = TransferWindow.initialDate(store, sharedDate || args?.moveDate);
+    const found = sharedAddress ? store.findAddress(sharedAddress) : null;
+    const match = found?.ok && found.matches.length === 1 && found.matches[0].insideCityLimits ? found.matches[0] : null;
+    return {
       store: store,
       moveDate: date.moveDate,
       dateNote: date.note,
-      addressId: "",
+      addressId: match ? match.addressId : "",
+      addressText: match ? match.address : sharedAddress,
+      shared: sharedDate || sharedAddress ? { address: sharedAddress, date: sharedDate } : null,
       caller: TransferWindow.hostOf(context?.callerOrigin),
       done: false,
     };
-    return new Promise(TransferWindow.show.bind(null, state));
   }
 
   /**
@@ -126,8 +152,11 @@ export class TransferWindow {
     intro.append(
       TransferWindow.el("p", "Request from another site's assistant", "eyebrow"),
       TransferWindow.el("h1", "Move your City services"),
-      TransferWindow.el("p", `The assistant on ${state.caller} asked the City to move your water, sewer, trash and recycling to your new home${state.moveDate ? ` on ${CityStore.readableDate(state.moveDate)}` : ""}. Sign in and choose your new home and date here, not in the chat. That site's chat gets only a confirmation number and dates, never your City account or addresses.`, "muted"),
+      TransferWindow.el("p", `The assistant on ${state.caller} asked the City to move your water, sewer, trash and recycling to your new home${state.moveDate ? ` on ${CityStore.readableDate(state.moveDate)}` : ""}. Sign in and ${state.shared ? "check" : "choose"} your new home and date here, not in the chat. That site's chat gets only a confirmation number and dates, never your City account or addresses.`, "muted"),
     );
+    if (state.shared) {
+      intro.append(TransferWindow.sharedPanel(state));
+    }
     if (!account) {
       state.box.replaceChildren(intro, TransferWindow.signInForm(state));
       state.box.querySelector("input")?.focus();
@@ -144,7 +173,7 @@ export class TransferWindow {
       return;
     }
     state.box.replaceChildren(intro, TransferWindow.moveForm(state, account));
-    state.box.querySelector("#tw-address")?.focus();
+    state.box.querySelector(state.addressId ? "#tw-date" : "#tw-address")?.focus();
   }
 
   // ---- sign-in (the City's own login) ----
@@ -210,6 +239,7 @@ export class TransferWindow {
     date.max = dates.latest;
     const address = TransferWindow.input("tw-address", "text", "off");
     address.placeholder = "Start typing the street address";
+    address.value = state.addressText || "";
     const matches = TransferWindow.el("ul", "", "matches");
     const error = TransferWindow.el("p", "", "error");
     error.setAttribute("role", "alert");
@@ -274,6 +304,11 @@ export class TransferWindow {
       update();
     });
     date.addEventListener("change", update);
+    if (state.addressId) {
+      update();
+    } else if (address.value) {
+      address.dispatchEvent(new Event("input"));
+    }
     const actions = TransferWindow.el("div", "", "actions");
     actions.append(confirm, TransferWindow.cancelButton(state));
     form.append(
@@ -303,6 +338,22 @@ export class TransferWindow {
       TransferWindow.finish(state, TransferWindow.describe(result.receipt), "", result.receipt);
     });
     return form;
+  }
+
+  /**
+   * What the calling site shared privately, so the visitor sees exactly what came across.
+   */
+  static sharedPanel(state) {
+    const panel = TransferWindow.el("div", "", "shared-privately");
+    panel.append(
+      TransferWindow.el("strong", `Shared privately by ${state.caller}`),
+      TransferWindow.el("p", "Your new home and move date came straight from that site, not through any assistant. No AI model saw them. Check them below before you confirm.", "small"),
+    );
+    const pairs = [];
+    if (state.shared.address) pairs.push(["New home", state.shared.address]);
+    if (state.shared.date) pairs.push(["Move date", CityStore.readableDate(state.shared.date) || state.shared.date]);
+    panel.append(TransferWindow.summary(pairs));
+    return panel;
   }
 
   /**

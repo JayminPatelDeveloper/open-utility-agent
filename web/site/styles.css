@@ -249,3 +249,10 @@ body > dialog.assistant-review summary { cursor: pointer; color: var(--muted); }
 /* Impact projection: keep each figure on one line. */
 #view-impact .facts { grid-template-columns: minmax(0, 1fr) max-content; }
 #view-impact .facts dd { white-space: nowrap; text-align: right; }
+
+/* The execution log opens below the chat, so its button sits there too (site.js
+   addLogButton); the runtime's own "⚙ Developer" button above the chat is hidden. */
+#agent-app .ns-devtoggle { display: none; }
+#agent-app .log-toggle { justify-self: start; font-size: 13px; padding: 6px 12px; background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+#agent-app .log-toggle:hover { background: var(--bg); color: var(--ink); }
+#agent-app .log-toggle[aria-expanded="true"] { background: #1e293b; color: #fff; border-color: #1e293b; }

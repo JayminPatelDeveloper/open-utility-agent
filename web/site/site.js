@@ -102,6 +102,7 @@ export class AssistantMount {
       if (!needsKey) {
         AssistantMount.greet();
       }
+      AssistantMount.addLogButton();
       AssistantMount.watchIdentity();
       return booted.engine;
     } catch (error) {
@@ -158,6 +159,34 @@ export class AssistantMount {
    */
   static identityOf(page) {
     return page?.customer ? `${page.customer.name}|${page.customer.account}` : null;
+  }
+
+  /**
+   * Move the way into the execution log from the runtime's "⚙ Developer" button above the
+   * chat (hidden in styles.css) to a button right below the chat, where the log opens. The
+   * button clicks the runtime's own toggle, so the runtime stays an unchanged copy.
+   */
+  static addLogButton() {
+    const toggle = document.querySelector("#agent-app #ns-devtoggle");
+    const chat = document.querySelector('#agent-app [data-ns-slot="chat"]');
+    if (!toggle || !chat) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "log-toggle";
+    const sync = () => {
+      const on = toggle.classList.contains("on");
+      button.textContent = on ? "Hide execution log" : "Show execution log (how the agents worked)";
+      button.setAttribute("aria-expanded", String(on));
+    };
+    button.addEventListener("click", () => {
+      toggle.click();
+      sync();
+      if (toggle.classList.contains("on")) {
+        document.querySelector("#agent-app .ns-dev")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+    chat.after(button);
+    sync();
   }
 
   /**

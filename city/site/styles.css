@@ -189,3 +189,14 @@ body > dialog button { margin-right: 8px; }
 /* The chat sits in a side column: stack the chat and the agents panel. */
 .assistant-col .assistant-panels { grid-template-columns: 1fr; gap: 12px; margin-top: 12px; }
 .assistant-col #agent-app.ns-composed-app [data-ns-slot="chat"] { height: 560px; }
+
+/* The execution log opens below the chat, so its button sits there too (site.js
+   addLogButton); the runtime's own "⚙ Developer" button above the chat is hidden. */
+#agent-app .ns-devtoggle { display: none; }
+#agent-app .log-toggle { justify-self: start; font-size: 13px; padding: 6px 12px; background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+#agent-app .log-toggle:hover { background: var(--bg); color: var(--ink); }
+#agent-app .log-toggle[aria-expanded="true"] { background: #1e293b; color: #fff; border-color: #1e293b; }
+
+/* The partner window: what the calling site shared privately (sly_data). */
+.shared-privately { border: 1px solid var(--green); border-left-width: 4px; background: #eef7f1; border-radius: var(--radius); padding: 10px 14px; margin: 12px 0 0; }
+.shared-privately p { margin: 4px 0; }

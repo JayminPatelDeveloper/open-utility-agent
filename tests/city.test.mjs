@@ -156,11 +156,15 @@ test("SWVP calls the City after consent, and its proxy serves the City's assista
   const hocon = text("../web/site/southwest_valley_power.hocon");
   const url = `${LIVE.city}/city_of_sunvale_utilities`;
   assert.ok(hocon.includes(`"${url}": "City of Sunvale Utilities"`), "link label");
-  assert.ok(hocon.includes(`"tools": [\n                "${url}"`), "partner tool");
+  const network = json("../web/site/southwest_valley_power.network.json");
+  const desk = network.tools.find((tool) => tool.name === "swvp_service_desk");
+  assert.ok(desk.tools.includes(url), "partner tool");
+  assert.ok(desk.tools.includes("website_request_move"), "the desk lists its website tools (toolbox agents)");
+  assert.ok(network.tools.some((tool) => tool.toolbox === "website_request_move"), "toolbox agent in the network file");
   assert.ok(hocon.includes("{partner_rules}"));
   assert.match(hocon, /never put names, emails, phone numbers or booking codes in a request/i);
-  assert.match(hocon, /Never add an address, name or account/);
-  assert.match(hocon, /date copied from a tool result/);
+  assert.match(hocon, /Never add a date, address, name or account/);
+  assert.match(hocon, /go to the City privately/);
   assert.match(text("../web/wrapper/llm.mjs"), /"City of Sunvale Utilities"/);
 });
 
@@ -178,3 +182,30 @@ test("local dev: each site is served with the other's local address", async () =
   const cors = await fetch("http://127.0.0.1:38790/city_of_sunvale_utilities.network.json");
   assert.equal(cors.headers.get("access-control-allow-origin"), "*");
 });
+
+test("private context: the City window fills in what the calling site shared, and nothing else", () => {
+  const definition = TransferWindow.definition();
+  assert.deepEqual(definition.slyData, { reads: ["new_home_address", "move_date"] });
+  assert.deepEqual(definition.inputSchema.required, undefined, "no date is needed from the model");
+  const s = store();
+  const shared = TransferWindow.initialState(s, {}, {
+    callerOrigin: "https://southwest-valley-power.netlify.app",
+    slyData: { new_home_address: "2210 Willow Bend Ct, Sunvale", move_date: "2027-01-20" },
+  });
+  assert.equal(shared.addressId, "A-2210", "the shared address picks the one City address");
+  assert.equal(shared.moveDate, "2027-01-20");
+  assert.equal(shared.dateNote, "");
+  assert.deepEqual(shared.shared, { address: "2210 Willow Bend Ct, Sunvale", date: "2027-01-20" });
+  assert.equal(shared.caller, "southwest-valley-power.netlify.app");
+  // A shared date wins over one the model wrote; nothing shared falls back to the request.
+  assert.equal(TransferWindow.initialState(s, { moveDate: "2026-01-20" }, { slyData: { move_date: "2027-01-20" } }).moveDate, "2027-01-20");
+  const plain = TransferWindow.initialState(s, { moveDate: "2027-01-20" }, {});
+  assert.equal(plain.shared, null);
+  assert.equal(plain.addressId, "");
+  assert.equal(plain.moveDate, "2027-01-20");
+  // An address outside City limits is shown for the visitor to fix, never picked.
+  const outside = TransferWindow.initialState(s, {}, { slyData: { new_home_address: "731 Quail Run Ave, Copper Creek" } });
+  assert.equal(outside.addressId, "");
+  assert.equal(outside.addressText, "731 Quail Run Ave, Copper Creek");
+});
+

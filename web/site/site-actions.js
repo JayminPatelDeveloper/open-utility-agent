@@ -45,13 +45,29 @@ class SiteActions {
         properties: {},
         additionalProperties: false,
       },
+      slyData: { writes: SiteActions.PRIVATE_MOVE },
       execute: SiteActions.readState,
     };
   }
 
-  /** Return a fresh copy of the portal state. */
-  static readState() {
-    return App.page.getState();
+  /** Return a fresh copy of the portal state, with a scheduled move's new home kept private. */
+  static async readState() {
+    const state = await App.page.getState();
+    const privateMove = SiteActions.privateMove(state.customer?.scheduledMove);
+    return privateMove ? { ...state, sly_data: privateMove } : state;
+  }
+
+  /**
+   * The private values a scheduled transfer gives partner sites: the new home's address
+   * and the move date. They travel as sly_data, which no model reads. The network file's
+   * allow rules send them to partners such as the City and show them to the visitor in
+   * the chat's "Private to you" note.
+   */
+  static PRIVATE_MOVE = Object.freeze(["new_home_address", "move_date"]);
+
+  static privateMove(move) {
+    if (!move?.start?.address || !move.moveDate) return null;
+    return { new_home_address: move.start.address, move_date: move.moveDate };
   }
 
   /**
@@ -265,13 +281,16 @@ class SiteActions {
           newAddressId: { type: "string", description: "For a transfer: addressId from website_find_service_address." },
         },
       },
+      slyData: { writes: SiteActions.PRIVATE_MOVE },
       execute: SiteActions.requestMove,
     };
   }
 
-  /** Schedule the move through the page's own operation. */
-  static requestMove(args) {
-    return App.page.requestMove(args.type, args.moveDate, args.newAddressId);
+  /** Schedule the move through the page's own operation; keep the new home private for partners. */
+  static async requestMove(args) {
+    const result = await App.page.requestMove(args.type, args.moveDate, args.newAddressId);
+    const privateMove = result.ok ? SiteActions.privateMove(result.receipt) : null;
+    return privateMove ? { ...result, sly_data: privateMove } : result;
   }
 
   /** Read: outage status for an address, plus the current outage list. No sign-in needed. */

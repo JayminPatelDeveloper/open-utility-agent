@@ -357,6 +357,11 @@ test("find_service_address and request_move: lookup, dialog with both addresses,
   assert.equal(receipt.status, "succeeded");
   assert.match(receipt.result.receipt.confirmation, /^SO-\d{6}$/);
   assert.equal(App.page.customer.scheduledMove.start.address, "2210 Willow Bend Ct, Sunvale");
+  // The new home and date also go into private context (sly_data), outside the result.
+  assert.deepEqual(receipt.slyData, { new_home_address: "2210 Willow Bend Ct, Sunvale", move_date: moveDate });
+  assert.equal(Object.hasOwn(receipt.result, "sly_data"), false, "the result the model reads has no sly_data");
+  const [read] = await reg.execute(reg.prepare({ kind: "action", action: entry("get_portal_state").ref, arguments: {} }), async () => true);
+  assert.deepEqual(read.slyData, { new_home_address: "2210 Willow Bend Ct, Sunvale", move_date: moveDate }, "a later chat turn gets it from the state too");
   const totals = App.page.impact.totals();
   assert.equal(totals.truckRolls, 2);
   assert.equal(totals.minutes, 10);
@@ -423,4 +428,30 @@ test("report_outage while signed out: Copper Creek links to the known outage; a 
 
   const noAddress = await runConfirmed(reg, "report_outage", {}, true);
   assert.match(noAddress.shown.refusal, /sign in/);
+});
+
+test("private context: a scheduled move's new home goes to partners as sly_data, outside the model's messages", async () => {
+  const loaded = await load();
+  const desk = loaded.config.tools.find((tool) => tool.name === "swvp_service_desk");
+  assert.deepEqual(desk.allow.to_downstream.sly_data, ["new_home_address", "move_date"], "partners get the new home and date");
+  assert.deepEqual(desk.allow.to_upstream.sly_data, ["new_home_address", "move_date"], "the chat keeps them and shows them to the visitor");
+  assert.equal(desk.allow.from_downstream, undefined, "nothing private comes back from partners");
+  assert.match(JSON.stringify(desk.instructions), /Never add a date, address, name or account/);
+
+  // Through the runtime: schedule Priya's move, then check what the model was sent.
+  App.page.signOut();
+  assert.equal((await App.page.signIn("priya.shah", "demo-priya")).ok, true);
+  const moveDate = (await App.page.getState()).customer.moveDates.earliest;
+  assert.equal((await App.page.quoteMove("transfer", moveDate, "P-2210")).ok, true);
+  const reg = await registry();
+  const model = new ScriptedModel([
+    { tool: "website_request_move", arguments: { type: "transfer", moveDate, newAddressId: "P-2210" } },
+    { text: "Your move is scheduled." },
+  ]);
+  const ctx = { ...context(loaded, reg, model), slyData: {} };
+  await runAgent(ctx, ctx.frontMan, "Move my service to 2210 Willow Bend Ct.", null, []);
+  assert.deepEqual(ctx.slyData, { new_home_address: "2210 Willow Bend Ct, Sunvale", move_date: moveDate });
+  const seen = JSON.stringify(model.calls.map((call) => call.messages));
+  assert.ok(seen.includes("SO-"), "the model gets the service order number");
+  assert.ok(!seen.includes("sly_data") && !seen.includes("new_home_address"), "the model never gets the private field");
 });

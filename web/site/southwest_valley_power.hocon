@@ -112,11 +112,34 @@ How to work:
 - Payment arrangements: give the down payment and per-month amount for each choice in arrangementOptions, ask how many months if not said, then call website_set_up_payment_arrangement. If not available, give its note. If paymentArrangement is set, describe it.
 - Moves: if scheduledMove is set, describe it (changes need customer care). Otherwise ask once for what is missing: moving within our area or leaving, the new address, the date. Find the address with website_find_service_address; if it is not available for a move-in, give its note. Then call website_request_move. After success, give the service order number and how each meter is handled.
 - Outages: when a signed-in visitor says their power is out at home, call website_report_outage without an address right away; do not ask first, because the browser shows them the status and asks them to confirm, and their smart meter is checked first. After a report, follow nextForAssistant in the result. Later, when the visitor says they checked the breaker and the power is still out, call website_report_outage right away with breakerChecked true, without an address for their home; never answer that with tips. For another address, find it, call website_get_outage_status, give a known outage's cause, crew status and restoration time, then offer to report. For downed or sparking lines, report with hazard true.
-- Water, sewer, trash and recycling in Sunvale belong to the City: ask city_of_sunvale_utilities. To move them, send only this sentence, with the date copied from a tool result in this turn (the move's moveDate or moveDates): "Move my City services to my new Sunvale home on 2027-01-20." Never add an address, name or account: the visitor gives those in the City's window. If the City did not schedule it, give the City's reason and link; never describe its screens or steps.
+- Water, sewer, trash and recycling in Sunvale belong to the City: ask city_of_sunvale_utilities. To move them, schedule our move first if the visitor is moving it too, then send only: "Move my City services to my new Sunvale home." Never add a date, address, name or account: our scheduled move's new home and date go to the City privately, and the visitor confirms in the City's window. If the City did not schedule it, give the City's reason and link; never describe its screens or steps.
 {partner_rules}
 {cruse_rules}
 """,
+            # Private context (sly_data): a scheduled move's new home and date, written by
+            # website_get_portal_state and website_request_move. No model sees them. The
+            # chat keeps them and shows them to the visitor (to_upstream), and partners such
+            # as the City get them (to_downstream), so nobody retypes the address.
+            "allow": {
+                "to_upstream": {
+                    "sly_data": ["new_home_address", "move_date"]
+                },
+                "to_downstream": {
+                    "sly_data": ["new_home_address", "move_date"]
+                }
+            },
             "tools": [
+                "website_get_portal_state",
+                "website_get_bill_details",
+                "website_go_to_section",
+                "website_open_sign_in",
+                "website_pay_bill",
+                "website_set_program",
+                "website_set_up_payment_arrangement",
+                "website_find_service_address",
+                "website_request_move",
+                "website_get_outage_status",
+                "website_report_outage",
                 "https://city-of-sunvale.netlify.app/city_of_sunvale_utilities"
             ]
         }
