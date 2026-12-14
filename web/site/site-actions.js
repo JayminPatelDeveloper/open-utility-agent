@@ -99,7 +99,7 @@ class SiteActions {
   static goToSectionAction() {
     return {
       name: "go_to_section",
-      description: "Show a section of this page when the visitor asks to see it. Returns the section on screen, or ok false with a reason.",
+      description: "Show a section of this page when the visitor asks to see it. Returns the section on screen.",
       effect: "write",
       inputSchema: {
         type: "object",
@@ -109,7 +109,7 @@ class SiteActions {
           section: {
             type: "string",
             enum: App.page.sectionIds(),
-            description: "home, account, bill, pay, move, outages or impact.",
+            description: "The section to show.",
           },
         },
       },
@@ -151,7 +151,7 @@ class SiteActions {
   static payBillAction() {
     return {
       name: "pay_bill",
-      description: "Pay the signed-in visitor's bill today from the bank account on file. The browser shows the amount to confirm. Returns the receipt, or ok false with the site's reason.",
+      description: "Pay the signed-in visitor's bill today from the bank account on file. The browser shows the amount to confirm. Returns the receipt.",
       effect: "irreversible",
       inputSchema: {
         type: "object",
@@ -181,7 +181,7 @@ class SiteActions {
   static setProgramAction() {
     return {
       name: "set_program",
-      description: "Turn AutoPay, paperless billing, budget billing or outage alerts on or off. The browser shows the terms to confirm. Returns the confirmation, or ok false with the site's reason.",
+      description: "Turn AutoPay, paperless billing, budget billing or outage alerts on or off. The browser shows the terms to confirm. Returns the confirmation.",
       effect: "irreversible",
       inputSchema: {
         type: "object",
@@ -191,7 +191,7 @@ class SiteActions {
           program: {
             type: "string",
             enum: App.page.programIds(),
-            description: "autopay, paperless, budget_billing or outage_alerts.",
+            description: "The program.",
           },
           enroll: {
             type: "boolean",
@@ -215,7 +215,7 @@ class SiteActions {
   static setUpArrangementAction() {
     return {
       name: "set_up_payment_arrangement",
-      description: "Spread the past-due balance: a down payment today and equal installments on the next bills. The browser shows the schedule to confirm. Returns the confirmation, or ok false with the site's reason.",
+      description: "Spread the past-due balance: a down payment today and equal installments on the next bills. The browser shows the schedule to confirm. Returns the confirmation.",
       effect: "irreversible",
       inputSchema: {
         type: "object",
@@ -269,7 +269,7 @@ class SiteActions {
   static requestMoveAction() {
     return {
       name: "request_move",
-      description: "Schedule a move: transfer (stop here, start at newAddressId on moveDate) or stop. The browser shows each address's meter handling, the final bill and any deposit to confirm. Returns the service order number, or ok false with the site's reason.",
+      description: "Schedule a move: transfer (stop here, start at newAddressId on moveDate) or stop. The browser shows each address's meter handling, the final bill and any deposit to confirm. Returns the service order number.",
       effect: "irreversible",
       inputSchema: {
         type: "object",
@@ -330,7 +330,7 @@ class SiteActions {
   static reportOutageAction() {
     return {
       name: "report_outage",
-      description: "Report an outage at an address with service; leave addressId out for the signed-in visitor's home, whose smart meter is checked first. Call it with breakerChecked true when the visitor says they checked their breaker and still have no power. The browser shows the details to confirm. Returns the reference and next steps, or ok false with the site's reason.",
+      description: "Report an outage at an address with service; leave addressId out for the signed-in visitor's home, whose smart meter is checked first. Call it with breakerChecked true when the visitor says they checked their breaker and still have no power. The browser shows the details to confirm. Returns the reference and next steps.",
       effect: "irreversible",
       inputSchema: {
         type: "object",

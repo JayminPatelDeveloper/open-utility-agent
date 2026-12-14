@@ -1,0 +1,11 @@
+{
+  "networks": [
+    {
+      "name": "desert_peak_gas"
+    }
+  ],
+  "actions": {
+    "version": 1,
+    "module": "./bridge-actions.js"
+  }
+}

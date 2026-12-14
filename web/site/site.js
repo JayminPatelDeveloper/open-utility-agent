@@ -21,7 +21,7 @@ export class AssistantMount {
   static modelNote = "";
   static accountNote = "";
 
-  static GREETING = "Hi! I can explain your bill, take a payment, spread a past-due balance over a few months, turn programs on or off, move or stop your service, and check or report outages. Moving within Sunvale? I can also ask the City of Sunvale to move your water. You confirm every change.";
+  static GREETING = "Hi! I can explain your bill, take a payment, spread a past-due balance over a few months, turn programs on or off, move or stop your service, and check or report outages. Moving? I can also ask the City of Sunvale to move your water and Desert Peak Gas to move your gas. You confirm every change.";
 
   /**
    * The confirmation dialog's words for each irreversible action. Name each button after

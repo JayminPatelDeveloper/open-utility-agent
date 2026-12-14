@@ -5,9 +5,10 @@
 //   SWVP Web + API wrapper  → http://127.0.0.1:8888
 //   Mock TIBCO              → http://127.0.0.1:8889
 //   City of Sunvale (partner, static) → http://localhost:8890
+//   Desert Peak Gas (partner, static) → http://localhost:8891
 //
-// The City is opened under another host name (localhost, not 127.0.0.1), so the browser
-// treats it as a different site, as on the web: the consent card shows, and each site
+// The partners are opened under another host name (localhost, not 127.0.0.1), each on its
+// own port, so the browser treats each as a different site, as on the web: the consent card shows, and each site
 // keeps its own storage and sign-in. The repository's files name the live sites; this
 // server swaps in the local addresses as it serves them (LOCAL_REWRITES below).
 //
@@ -114,6 +115,7 @@ function extraHeaders(rel) {
 export const LIVE = Object.freeze({
   swvp: "https://southwest-valley-power.netlify.app",
   city: "https://city-of-sunvale.netlify.app",
+  gas: "https://desert-peak-gas.netlify.app",
 });
 const TEXT_TYPES = new Set([".html", ".js", ".mjs", ".json", ".css"]);
 
@@ -168,7 +170,7 @@ async function startSite({ label, siteDir, publish, port, host, openAs = host, r
 
 /**
  * Starts both tiers. Used by `node scripts/dev.mjs` and by the end-to-end test.
- * @param {{webPort?: number, tibcoPort?: number, cityPort?: number, host?: string, quiet?: boolean, env?: object}} [opts]
+ * @param {{webPort?: number, tibcoPort?: number, cityPort?: number, gasPort?: number, host?: string, quiet?: boolean, env?: object}} [opts]
  *   env: settings applied last, so tests can point the free model at a fake provider.
  */
 export async function startDev(opts = {}) {
@@ -178,6 +180,8 @@ export async function startDev(opts = {}) {
   const cityPort = opts.cityPort ?? webPort + 2;
   const webOrigin = `http://${host}:${webPort}`;
   const cityOrigin = `http://localhost:${cityPort}`;
+  const gasPort = opts.gasPort ?? webPort + 3;
+  const gasOrigin = `http://localhost:${gasPort}`;
 
   const tibcoEnv = readEnvFile(path.join(ROOT, "tibco-mock", ".env.local"));
   const webEnv = readEnvFile(path.join(ROOT, "web", ".env.local"));
@@ -192,11 +196,15 @@ export async function startDev(opts = {}) {
   const tibco = await startSite({ label: "tibco-mock", siteDir: path.join(ROOT, "tibco-mock"), publish: "public", port: tibcoPort, host });
   const web = await startSite({
     label: "web", siteDir: path.join(ROOT, "web"), publish: "site", port: webPort, host,
-    rewrites: [[LIVE.city, cityOrigin]],
+    rewrites: [[LIVE.city, cityOrigin], [LIVE.gas, gasOrigin]],
   });
   // The City binds to the same address but is opened as "localhost": another site.
   const city = await startSite({
     label: "city", siteDir: path.join(ROOT, "city"), publish: "site", port: cityPort, host, openAs: "localhost",
+    rewrites: [[`"${LIVE.swvp}",`, `"${LIVE.swvp}",\n  "${webOrigin}",`]],
+  });
+  const gas = await startSite({
+    label: "gas", siteDir: path.join(ROOT, "gas"), publish: "site", port: gasPort, host, openAs: "localhost",
     rewrites: [[`"${LIVE.swvp}",`, `"${LIVE.swvp}",\n  "${webOrigin}",`]],
   });
 
@@ -204,6 +212,7 @@ export async function startDev(opts = {}) {
     console.log(`SWVP Web + API wrapper → ${web.origin}   (functions: ${web.routes.join(", ")})`);
     console.log(`Mock TIBCO             → ${tibco.origin}   (functions: ${tibco.routes.join(", ")})`);
     console.log(`City of Sunvale        → ${city.origin}   (partner site, static)`);
+    console.log(`Desert Peak Gas        → ${gas.origin}   (partner site, static)`);
     console.log(process.env.OTARI_API_KEY
       ? `Free demo model        → on (${process.env.LLM_MODEL || "openai/gpt-oss-120b"}; key from web/.env.local or your shell)`
       : "Free demo model        → off (add OTARI_API_KEY to web/.env.local to turn it on)");
@@ -213,7 +222,8 @@ export async function startDev(opts = {}) {
     webOrigin: web.origin,
     tibcoOrigin: tibco.origin,
     cityOrigin: city.origin,
-    close: () => Promise.all([web.server, tibco.server, city.server].map((s) => new Promise((r) => s.close(r)))),
+    gasOrigin: gas.origin,
+    close: () => Promise.all([web.server, tibco.server, city.server, gas.server].map((s) => new Promise((r) => s.close(r)))),
   };
 }
 

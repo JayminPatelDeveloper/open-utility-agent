@@ -19,7 +19,7 @@
         "I'm moving to 2210 Willow Bend Ct next month.",
         "Can I spread my past-due balance over a few months?",
         "My power is out.",
-        "I'm moving to 2210 Willow Bend Ct. Can you move my City water too?"
+        "I'm moving to 2210 Willow Bend Ct. Please move my electricity, water and gas."
       ]
     }
   ],
@@ -30,7 +30,8 @@
     "byok_router": "https://api.otari.ai/api/v1"
   },
   "allowed_peers": [
-    "https://city-of-sunvale.netlify.app"
+    "https://city-of-sunvale.netlify.app",
+    "https://desert-peak-gas.netlify.app"
   ],
   "peer_policy": {
     "mode": "closed",

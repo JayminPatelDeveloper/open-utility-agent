@@ -1,0 +1,83 @@
+{
+  "brand": "Desert Peak Gas Assistant",
+  "networks": [
+    {
+      "name": "desert_peak_gas",
+      "front_man": "desert_peak_gas_desk",
+      "hocon": "./desert_peak_gas.network.json",
+      "description": "Natural gas for Sunvale and Copper Creek: your gas account, service lookup, fees, gas safety, and moving your gas service with a turn-on appointment (a fictional demo gas company).",
+      "tags": [
+        "agentified-website",
+        "gas-utility",
+        "utility-services"
+      ],
+      "sample_queries": [
+        "Do you serve 2210 Willow Bend Ct?",
+        "What does it cost to move my gas service?",
+        "Move my gas service to 2210 Willow Bend Ct on January 20, morning appointment.",
+        "I smell gas. What should I do?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local agents and page-local actions only. Partner sites in bridge/ may call this network."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "desert_peak_gas",
+    "front_man": "desert_peak_gas_desk",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#b3400b"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "desert_peak_gas",
+        "front_man": "desert_peak_gas_desk",
+        "aliases": [
+          "desert_peak_gas",
+          "desert_peak_gas_desk"
+        ],
+        "url": "desert_peak_gas"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_gas_state",
+      "get_gas_services",
+      "find_gas_address",
+      "go_to_section",
+      "open_sign_in",
+      "transfer_gas_service",
+      "move_gas_service"
+    ]
+  }
+}

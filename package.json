@@ -14,6 +14,8 @@
     "build:agent": "node ../agentic-web/skills/agentify-website/scripts/build_network.mjs web/site/southwest_valley_power.hocon --manifest web/site/agent-manifest.json",
     "check:agent": "node ../agentic-web/skills/agentify-website/scripts/build_network.mjs web/site/southwest_valley_power.hocon --manifest web/site/agent-manifest.json --check",
     "build:city": "node ../agentic-web/skills/agentify-website/scripts/build_network.mjs city/site/city_of_sunvale_utilities.hocon --manifest city/site/agent-manifest.json",
-    "check:city": "node ../agentic-web/skills/agentify-website/scripts/build_network.mjs city/site/city_of_sunvale_utilities.hocon --manifest city/site/agent-manifest.json --check"
+    "check:city": "node ../agentic-web/skills/agentify-website/scripts/build_network.mjs city/site/city_of_sunvale_utilities.hocon --manifest city/site/agent-manifest.json --check",
+    "build:gas": "node ../agentic-web/skills/agentify-website/scripts/build_network.mjs gas/site/desert_peak_gas.hocon --manifest gas/site/agent-manifest.json",
+    "check:gas": "node ../agentic-web/skills/agentify-website/scripts/build_network.mjs gas/site/desert_peak_gas.hocon --manifest gas/site/agent-manifest.json --check"
   }
 }

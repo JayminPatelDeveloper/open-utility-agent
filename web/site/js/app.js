@@ -49,6 +49,14 @@ export const PARTNERS = Object.freeze([
     assistantCan: "Give the City's moving fees and rules, and move your City services when you move within Sunvale. You sign in to your City account in the City's own window.",
     tryAsking: "I'm moving to 2210 Willow Bend Ct on January 20. Can you move my City water too?",
   }),
+  Object.freeze({
+    name: "Desert Peak Gas",
+    offers: "Natural gas in Sunvale and Copper Creek; moving an existing gas customer's service to a new home, with a turn-on appointment there. A separate demo site with its own sign-in.",
+    link: "https://desert-peak-gas.netlify.app/",
+    services: "Natural gas in Sunvale and Copper Creek",
+    assistantCan: "Give the gas company's moving fees and rules, and move your gas service with a turn-on appointment at your new home. You sign in to your gas account in the gas company's own window.",
+    tryAsking: "I'm moving to 2210 Willow Bend Ct on January 20. Please move my electricity, water and gas.",
+  }),
 ]);
 
 const PROGRAM_LABELS = Object.freeze({

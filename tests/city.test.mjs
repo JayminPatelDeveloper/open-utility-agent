@@ -151,7 +151,7 @@ test("manifests: every shared and page action is an agent tool; the City network
 
 test("SWVP calls the City after consent, and its proxy serves the City's assistant", () => {
   const manifest = json("../web/site/agent-manifest.json");
-  assert.deepEqual(manifest.allowed_peers, [LIVE.city]);
+  assert.ok(manifest.allowed_peers.includes(LIVE.city));
   assert.equal(manifest.peer_policy.mode, "closed");
   const hocon = text("../web/site/southwest_valley_power.hocon");
   const url = `${LIVE.city}/city_of_sunvale_utilities`;
@@ -164,7 +164,7 @@ test("SWVP calls the City after consent, and its proxy serves the City's assista
   assert.ok(hocon.includes("{partner_rules}"));
   assert.match(hocon, /never put names, emails, phone numbers or booking codes in a request/i);
   assert.match(hocon, /Never add a date, address, name or account/);
-  assert.match(hocon, /go to the City privately/);
+  assert.match(hocon, /go to them privately/);
   assert.match(text("../web/wrapper/llm.mjs"), /"City of Sunvale Utilities"/);
 });
 

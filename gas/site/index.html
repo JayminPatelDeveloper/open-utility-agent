@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Desert Peak Gas · Natural gas service (fictional demo)</title>
+  <meta name="description" content="Desert Peak Gas is a fictional natural gas utility used to demonstrate open agentic websites working together. All data is synthetic.">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/app.js"></script>
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+  <p class="demo-banner">Fictional gas company for a demo. No real people, accounts or services.</p>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <a class="brand" href="#/home" aria-label="Desert Peak Gas home">
+        <svg class="logo" viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M4 44 L18 18 L26 30 L32 22 L44 44 Z" fill="#3f4a5a"/>
+          <path d="M24 6 C30 13 32 18 28 24 C27 20 25 19 24 18 C23 21 20 22 20 26 C16 20 18 12 24 6 Z" fill="#d9480f"/>
+        </svg>
+        <span><strong>Desert Peak Gas</strong><small>Natural gas · Sunvale · Copper Creek</small></span>
+      </a>
+      <nav class="main-nav" aria-label="Main">
+        <a href="#/home" data-nav="home">Home</a>
+        <a href="#/account" data-nav="account">My gas account</a>
+        <a href="#/move" data-nav="move">Moving</a>
+        <a href="#/lookup" data-nav="lookup">Service lookup</a>
+        <a href="#/fees" data-nav="fees">Fees and safety</a>
+      </nav>
+      <div class="auth">
+        <div id="auth-signed-out">
+          <button id="signin-toggle" type="button" aria-expanded="false" aria-controls="signin-panel">Sign in</button>
+        </div>
+        <div id="auth-signed-in" hidden>
+          <span id="auth-who" class="who"></span>
+          <button id="signout" type="button" class="link-button">Sign out</button>
+        </div>
+      </div>
+    </div>
+    <div id="signin-panel" class="signin-panel" hidden>
+      <div class="wrap">
+        <form id="signin-form" class="signin-form" novalidate>
+          <h2>Sign in to your gas account</h2>
+          <p class="muted small">This is your Desert Peak Gas login. It is separate from your electric company's.</p>
+          <label for="signin-email">Email</label>
+          <input id="signin-email" name="email" type="email" autocomplete="username" maxlength="120" required>
+          <label for="signin-password">Password</label>
+          <input id="signin-password" name="password" type="password" autocomplete="current-password" maxlength="200" required>
+          <p id="signin-error" class="error" role="alert"></p>
+          <div class="row">
+            <button id="signin-submit" type="submit" class="primary">Sign in</button>
+            <span class="muted small">Forgot password? (not available in this demo)</span>
+          </div>
+          <hr>
+          <label for="signin-demo">Demo: use a demo gas customer</label>
+          <select id="signin-demo">
+            <option value="">Choose a demo customer…</option>
+            <option value="priya.shah@example.com">Priya S. · 512 Juniper Ridge Rd, moving soon</option>
+            <option value="james.carter@example.com">James C. · past-due balance</option>
+            <option value="maria.lopez@example.com">Maria L. · paperless</option>
+          </select>
+        </form>
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap layout">
+    <main id="main" tabindex="-1">
+      <section id="section-home" data-section="home">
+        <div class="hero">
+          <h1>Natural gas for Sunvale and Copper Creek</h1>
+          <p>Check your gas account, see whether we serve an address, and move your gas service with a turn-on appointment, on this page or with our assistant.</p>
+        </div>
+        <div class="panel safety" role="note">
+          <h2>Smell gas?</h2>
+          <p id="gas-leak-line"></p>
+        </div>
+        <div class="cards">
+          <a class="card" href="#/move"><h2>Moving?</h2><p>Move your gas service and book a turn-on appointment at your new home. Sign in first.</p></a>
+          <a class="card" href="#/lookup"><h2>Do we serve an address?</h2><p>Check whether a home is in our gas service area and ready for a move-in.</p></a>
+          <a class="card" href="#/fees"><h2>Fees and safety</h2><p>Connection fee, deposits, appointments and what happens on moving day.</p></a>
+        </div>
+        <div class="panel">
+          <h2>Contact</h2>
+          <p id="contact-line"></p>
+        </div>
+      </section>
+
+      <section id="section-account" data-section="account" hidden>
+        <h1>My gas account</h1>
+        <div id="account-signed-out" class="panel">
+          <p>Sign in to see your gas account.</p>
+          <button type="button" class="primary" data-open-signin>Sign in</button>
+        </div>
+        <div id="account-signed-in" hidden>
+          <dl id="account-summary" class="summary"></dl>
+          <div id="account-transfer" class="panel" hidden></div>
+        </div>
+      </section>
+
+      <section id="section-move" data-section="move" hidden>
+        <h1>Move your gas service</h1>
+        <p>For Desert Peak Gas customers moving to another home in Sunvale or Copper Creek. The gas at your old home is turned off on the move date; a technician turns it on at the new home and lights the pilot lights. New customer? Call customer service (not available online in this demo).</p>
+        <div id="move-signed-out" class="panel">
+          <p>Sign in to your gas account to move your service.</p>
+          <button type="button" class="primary" data-open-signin>Sign in</button>
+        </div>
+        <div id="move-scheduled" class="panel" hidden></div>
+        <form id="move-form" class="panel" novalidate hidden>
+          <p id="move-from" class="muted"></p>
+          <label for="move-address">New home</label>
+          <input id="move-address" autocomplete="off" maxlength="80" placeholder="Start typing the street address" aria-describedby="move-address-help">
+          <p id="move-address-help" class="muted small">Choose the address from the list.</p>
+          <ul id="move-matches" class="matches" role="listbox" aria-label="Matching addresses"></ul>
+          <label for="move-date">Move date</label>
+          <input id="move-date" type="date">
+          <p class="muted small" id="move-date-help"></p>
+          <fieldset class="appointment">
+            <legend>Turn-on appointment at the new home</legend>
+            <label><input type="radio" name="appointment" value="AM"> Morning, 8 am to 12 pm</label>
+            <label><input type="radio" name="appointment" value="PM"> Afternoon, 12 pm to 4 pm</label>
+          </fieldset>
+          <label class="check"><input id="move-adult" type="checkbox"> An adult (18 or older) will be home for the turn-on appointment.</label>
+          <p id="move-error" class="error" role="alert"></p>
+          <div id="move-quote"></div>
+          <button id="move-submit" type="submit" class="primary" disabled>Move my gas service</button>
+        </form>
+        <div id="move-receipt" class="panel receipt" hidden></div>
+      </section>
+
+      <section id="section-lookup" data-section="lookup" hidden>
+        <h1>Service lookup</h1>
+        <form id="lookup-form" class="panel" novalidate>
+          <label for="lookup-address">Street address</label>
+          <input id="lookup-address" autocomplete="off" maxlength="80" placeholder="For example: 2210 Willow">
+          <button type="submit" class="primary">Look up</button>
+          <div id="lookup-result" aria-live="polite"></div>
+        </form>
+      </section>
+
+      <section id="section-fees" data-section="fees" hidden>
+        <h1>Fees, rules and gas safety</h1>
+        <dl id="fees-list" class="summary"></dl>
+      </section>
+
+      <p class="footer-note">Desert Peak Gas is fictional, made for the Open Agentic Web Challenge. All people, addresses and accounts are synthetic.
+        <button id="demo-reset" type="button" class="link-button">Reset demo data</button>
+        <span id="demo-reset-note" role="status"></span></p>
+    </main>
+
+    <aside class="assistant-col" aria-label="Assistant">
+      <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+        <h2 id="assistant-heading">Ask Desert Peak Gas</h2>
+        <p>Ask about your gas account, our service area, fees, or moving your gas service.</p>
+        <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
+        <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+        <div id="agent-app">
+          <div data-ns-slot="header"></div>
+          <div class="assistant-panels">
+            <div data-ns-slot="chat"></div>
+            <div data-ns-slot="agents"></div>
+          </div>
+          <div data-ns-slot="settings"></div>
+        </div>
+      </section>
+    </aside>
+  </div>
+</body>
+</html>

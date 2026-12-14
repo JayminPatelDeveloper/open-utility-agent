@@ -27,7 +27,7 @@ const UPSTREAM_TIMEOUT_MS = 90 * 1000;
 /** The front agent's prompt always names the site; other uses of the proxy are refused. */
 // The assistants this free model serves: this site's, and the partner networks it calls
 // (a partner's network runs in the visitor's browser on this site's router).
-const SITE_MARKERS = Object.freeze(["Southwest Valley Power", "City of Sunvale Utilities"]);
+const SITE_MARKERS = Object.freeze(["Southwest Valley Power", "City of Sunvale Utilities", "Desert Peak Gas"]);
 
 function settings(env) {
   const maxTokens = Number(env.LLM_MAX_TOKENS);

@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "desert_peak_gas",
+      "front_man": "desert_peak_gas_desk",
+      "aliases": [
+        "desert_peak_gas",
+        "desert_peak_gas_desk"
+      ],
+      "url": "desert_peak_gas"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}
