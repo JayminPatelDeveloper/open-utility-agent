@@ -95,6 +95,10 @@ test("the front agent reads state through the runtime, within the call budget", 
   const sent = model.calls[0];
   const size = sent.messages[0].content.length + JSON.stringify(sent.tools).length;
   t.diagnostic(`Each model call sends ${size} characters of prompt and tool definitions.`);
+  if (process.env.BUDGET_DETAIL) {
+    t.diagnostic(`prompt ${sent.messages[0].content.length}`);
+    for (const tool of sent.tools) t.diagnostic(`${JSON.stringify(tool).length} ${tool.function?.name ?? tool.name}`);
+  }
   assert.ok(size <= CALL_BUDGET, `Each model call sends ${size} characters, more than ${CALL_BUDGET}.`);
 });
 
@@ -131,7 +135,7 @@ test("signed in: the agent gets a masked summary only", async () => {
   for (const secret of ["4421002177", "7731004421", "maria.lopez@example.com", "555-0101", "SM-88213440", "Lopez", "token"]) {
     assert.ok(!text.includes(secret), `agent state must not contain ${secret}`);
   }
-  assert.deepEqual(state.customer.programs, { "AutoPay": "Off", "Paperless billing": "Off", "Budget billing": "Off", "Outage alerts": "On" });
+  assert.deepEqual(state.customer.programs, { "AutoPay": "Off", "Paperless billing": "Off", "Budget billing": "Off", "Outage alerts": "On", "Time-of-Day rate": "Off" });
   assert.equal(App.page.customer.programs.budgetBilling, false, "the page keeps its own field names");
   const again = await runAction(reg, "open_sign_in");
   assert.equal(again.ok, false);
@@ -191,7 +195,7 @@ test("site.js has a greeting and a dialog for each irreversible action", async (
   assert.ok(AssistantMount.GREETING.length > 20);
   const reg = await registry();
   const irreversible = reg.catalog({ base: BASE, network: NETWORK }).filter((e) => e.effect === "irreversible").map((e) => e.name).sort();
-  assert.deepEqual(irreversible, ["pay_bill", "report_outage", "request_move", "set_program", "set_up_payment_arrangement"]);
+  assert.deepEqual(irreversible, ["extend_due_date", "pay_bill", "report_outage", "request_move", "set_program", "set_up_payment_arrangement"]);
   assert.deepEqual(Object.keys(AssistantMount.DIALOGS).sort(), irreversible);
 });
 
@@ -454,4 +458,25 @@ test("private context: a scheduled move's new home goes to partners as sly_data,
   const seen = JSON.stringify(model.calls.map((call) => call.messages));
   assert.ok(seen.includes("SO-"), "the model gets the service order number");
   assert.ok(!seen.includes("sly_data") && !seen.includes("new_home_address"), "the model never gets the private field");
+});
+
+test("savings advice and a due date extension through the runtime (Maria)", async () => {
+  App.page.signOut();
+  assert.equal((await App.page.signIn("maria.lopez", "demo-maria")).ok, true);
+  const reg = await registry();
+  const advice = await runAction(reg, "get_savings_advice");
+  assert.equal(advice.ok, true);
+  assert.equal(advice.savings.recommendSwitch, true);
+  assert.ok(advice.savings.topTips.some((t) => /after 10 pm/.test(t)));
+  const state = await runAction(reg, "get_portal_state");
+  const ext = state.customer.dueDateExtension;
+  assert.equal(ext.available, true);
+  const { receipt } = await runConfirmed(reg, "extend_due_date", { newDueDate: ext.latestNewDueDate }, true);
+  assert.equal(receipt.status, "succeeded");
+  assert.match(receipt.result.receipt.confirmation, /^EXT-\d{6}$/);
+  assert.equal(App.page.customer.dueDate, ext.latestNewDueDate);
+  assert.equal(App.page.customer.dueDateExtension.status, "Extended");
+  const { receipt: tod } = await runConfirmed(reg, "set_program", { program: "time_of_day", enroll: true }, true);
+  assert.equal(tod.status, "succeeded");
+  assert.match(App.page.customer.ratePlan, /Time-of-Day \(TOD-1\) starts with the next bill/);
 });

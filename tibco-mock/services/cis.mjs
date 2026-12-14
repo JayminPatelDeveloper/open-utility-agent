@@ -10,6 +10,7 @@
 import { createHash } from "node:crypto";
 import { CUSTOMERS, DEMO_CREDENTIALS, findByAccount } from "../data/customers.mjs";
 import { buildBills, TARIFF } from "../data/billing.mjs";
+import { savingsAnalysis, TOD_TARIFF } from "../data/usage.mjs";
 import { findPremise } from "../data/premises.mjs";
 import { utilityMidnight } from "../data/clock.mjs";
 import { fail, ok } from "./envelope.mjs";
@@ -17,7 +18,19 @@ import { fail, ok } from "./envelope.mjs";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MIN_PAYMENT_CENTS = 100;
 
-export const PROGRAMS = Object.freeze(["AUTOPAY", "PAPERLESS", "BUDGET_BILLING", "OUTAGE_ALERTS"]);
+// TIME_OF_DAY is the opt-in Time-of-Day rate (TOD-1): it needs a smart meter and starts
+// with the next bill.
+export const PROGRAMS = Object.freeze(["AUTOPAY", "PAPERLESS", "BUDGET_BILLING", "OUTAGE_ALERTS", "TIME_OF_DAY"]);
+
+/**
+ * Due date extension policy (fictional). A customer whose current bill is not yet past due
+ * can move its due date up to maxDays later, once in 12 months, with no late fee. A
+ * customer with a past-due balance gets a payment arrangement instead.
+ */
+export const EXTENSION_RULES = Object.freeze({
+  maxDays: 10,
+  perTwelveMonths: 1,
+});
 
 /**
  * Payment arrangement policy (fictional). A customer with a past-due balance pays a down
@@ -116,6 +129,10 @@ export function accountState(customer, ledger = [], now = new Date()) {
 
   const latest = bills[bills.length - 1];
   const previous = bills[bills.length - 2];
+  // A due date extension moves the latest bill's due date.
+  const extEntry = ledger.find((e) => e.t === "EXT");
+  const extension = extEntry ? { id: extEntry.id, originalDueDate: latest.dueDate, newDueDate: extEntry.nd, date: extEntry.d } : null;
+  if (extension) latest.dueDate = extension.newDueDate;
   const pastDueCents = bills.filter((b) => b.status === "PAST_DUE").reduce((s, b) => s + b.amountDueCents, 0);
   const currentBalanceCents = bills.reduce((s, b) => s + b.amountDueCents, 0);
 
@@ -143,6 +160,7 @@ export function accountState(customer, ledger = [], now = new Date()) {
       noticeCleared: baseNotice && pastDueCents === 0,
     },
     arrangement,
+    extension,
     programs,
   };
 }
@@ -194,6 +212,88 @@ export function budgetAmountCents(bills) {
 }
 
 /**
+ * What a due date extension would allow now, or why not. The account summary carries
+ * this, so the page and the assistant offer only what the post would accept.
+ */
+export function extensionOffer(state, now = new Date()) {
+  const none = (reason, code) => ({ eligible: false, code, reason });
+  const latest = state.bills[state.bills.length - 1];
+  if (state.extension) return none(`The due date was already extended to ${state.extension.newDueDate}. One extension is allowed in 12 months.`, "3602");
+  if (state.billing.pastDueCents > 0) {
+    return none("Extensions are for a bill that is not yet past due. A payment arrangement spreads a past-due balance over a few months instead.", "3601");
+  }
+  if (latest.amountDueCents <= 0) return none("The current bill is already paid, so there is no due date to extend.", "3600");
+  const due = Date.parse(`${latest.dueDate}T00:00:00Z`);
+  const today = utilityMidnight(now);
+  if (due < today) return none("The current bill's due date has passed. Pay it now, or ask for a payment arrangement.", "3601");
+  return {
+    eligible: true,
+    currentDueDate: latest.dueDate,
+    amountDueCents: latest.amountDueCents,
+    latestDate: new Date(due + EXTENSION_RULES.maxDays * DAY_MS).toISOString().slice(0, 10),
+    maxDays: EXTENSION_RULES.maxDays,
+  };
+}
+
+/** Checks an extension request. Returns { refusal } or the quote. */
+function checkExtension(customer, input, ledger, now) {
+  const state = accountState(customer, ledger, now);
+  const offer = extensionOffer(state, now);
+  if (!offer.eligible) return { refusal: [offer.code, offer.reason] };
+  const newDueDate = String(input?.newDueDate ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(newDueDate) || newDueDate <= offer.currentDueDate || newDueDate > offer.latestDate) {
+    return { refusal: ["3603", `Choose a new due date after ${offer.currentDueDate} and no later than ${offer.latestDate}.`] };
+  }
+  return {
+    quote: {
+      currentDueDate: offer.currentDueDate,
+      newDueDate,
+      amountDueCents: offer.amountDueCents,
+      lateFee: "None, if the bill is paid by the new due date.",
+      autopay: Boolean(state.programs.AUTOPAY),
+      terms: "One extension is allowed in 12 months. If the bill is not paid by the new due date, the usual late fee and collection steps apply.",
+      meterType: customer.account.meter.type,
+    },
+  };
+}
+
+/** QuoteDueDateExtension: what an extension would do, with no side effects. */
+export function quoteExtension(accountNumber, input, ledger = [], now = new Date()) {
+  const customer = findByAccount(accountNumber);
+  if (!customer) return fail("CIS", "QuoteDueDateExtension", "2001", "Account not found.");
+  const check = checkExtension(customer, input, ledger, now);
+  if (check.refusal) return fail("CIS", "QuoteDueDateExtension", ...check.refusal);
+  return ok("CIS", "QuoteDueDateExtension", check.quote);
+}
+
+/** PostDueDateExtension: extends the due date, once per idempotency key. */
+export function postExtension(accountNumber, input, ledger = [], now = new Date()) {
+  const customer = findByAccount(accountNumber);
+  if (!customer) return fail("CIS", "PostDueDateExtension", "2001", "Account not found.");
+  const key = String(input?.idempotencyKey ?? "");
+  if (key.length < 8) return fail("CIS", "PostDueDateExtension", "3100", "An idempotency key is required.");
+  const existing = ledger.find((e) => e.t === "EXT" && e.k === key);
+  if (existing) return ok("CIS", "PostDueDateExtension", { duplicate: true, entry: existing, confirmation: existing.id });
+  const check = checkExtension(customer, input, ledger, now);
+  if (check.refusal) return fail("CIS", "PostDueDateExtension", ...check.refusal);
+  const entry = { t: "EXT", id: confirmationId("EXT", key), nd: check.quote.newDueDate, d: isoDate(0, now), k: key };
+  return ok("CIS", "PostDueDateExtension", { duplicate: false, entry, confirmation: entry.id, ...check.quote });
+}
+
+/**
+ * GetSavingsAnalysis (MDMS usage insights): the Time-of-Day rate compared with the
+ * current rate over the last 12 bills, and the latest bill by appliance.
+ */
+export function getSavingsAnalysis(accountNumber, now = new Date(), ledger = []) {
+  const customer = findByAccount(accountNumber);
+  if (!customer) return fail("MDMS", "GetSavingsAnalysis", "2001", "Account not found.");
+  const state = accountState(customer, ledger, now);
+  const analysis = savingsAnalysis(accountNumber, state.bills, { meterType: customer.account.meter.type, onTimeOfDay: state.programs.TIME_OF_DAY });
+  if (!analysis) return fail("MDMS", "GetSavingsAnalysis", "2002", "No usage profile for this account.");
+  return ok("MDMS", "GetSavingsAnalysis", analysis);
+}
+
+/**
  * GetAccountSummary: the full account record with the ledger applied.
  */
 export function getAccountSummary(accountNumber, now = new Date(), ledger = []) {
@@ -225,6 +325,8 @@ export function getAccountSummary(accountNumber, now = new Date(), ledger = []) 
       },
       arrangement: state.arrangement,
       arrangementOffer: arrangementOffer(state),
+      extension: state.extension,
+      extensionOffer: extensionOffer(state, now),
       serviceOrder: serviceOrder(customer, state, ledger, now),
       moveWindow: { earliest: isoDate(MOVE_RULES.minDaysAhead, now), latest: isoDate(MOVE_RULES.maxDaysAhead, now) },
       programs: state.programs,
@@ -344,11 +446,29 @@ function checkProgram(customer, input, ledger, now) {
     terms.email = customer.email;
     terms.paperBillsStop = "with the next bill";
   }
+  if (program === "TIME_OF_DAY" && enroll) {
+    if (customer.account.meter.type !== "AMI") {
+      return { refusal: ["3203", "The Time-of-Day rate needs a smart meter, which records when power is used. Customer care can schedule a free smart meter upgrade."] };
+    }
+    terms.rate = `${TOD_TARIFF.name} (${TOD_TARIFF.code})`;
+    terms.startsWith = "the next bill";
+    terms.periods = Object.values(TOD_TARIFF.periods).map((p) => ({ label: p.label, hours: p.hours, winterCents: p.winterCents, summerCents: p.summerCents }));
+    terms.switchBack = TOD_TARIFF.switchBack;
+  }
+  if (program === "TIME_OF_DAY" && !enroll) {
+    terms.rate = `${TARIFF.name} (${TARIFF.code})`;
+    terms.startsWith = "the next bill";
+  }
   if (program === "OUTAGE_ALERTS" && enroll) {
     terms.phone = customer.phone;
     terms.channel = "text message";
   }
-  return { quote: { program, enroll, effectiveDate: isoDate(0, now), terms, meterType: customer.account.meter.type } };
+  // A rate change starts with the next billing period (the next meter read), not today.
+  const latest = state.bills[state.bills.length - 1];
+  const nextRead = new Date(Date.parse(`${latest.periodEnd}T00:00:00Z`) + ARRANGEMENT_RULES.billingCycleDays * DAY_MS).toISOString().slice(0, 10);
+  const effectiveDate = program === "TIME_OF_DAY" ? nextRead : isoDate(0, now);
+  if (program === "TIME_OF_DAY") terms.startsWith = `the billing period that starts ${nextRead}`;
+  return { quote: { program, enroll, effectiveDate, terms, meterType: customer.account.meter.type } };
 }
 
 /** QuoteProgramChange: what a program change would do, with no side effects. */

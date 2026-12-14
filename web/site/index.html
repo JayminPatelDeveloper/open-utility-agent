@@ -25,6 +25,7 @@
         <a href="#/account" data-nav="account">My account</a>
         <a href="#/bill" data-nav="bill">My bill</a>
         <a href="#/pay" data-nav="pay">Pay</a>
+        <a href="#/savings" data-nav="savings">Save money</a>
         <a href="#/move" data-nav="move">Move</a>
         <a href="#/outages" data-nav="outages">Outages</a>
         <a href="#/impact" data-nav="impact">Impact</a>
@@ -77,7 +78,8 @@
         <div class="tiles">
           <a class="tile" href="#/account"><strong>My account</strong><span>Balance, due date, meter and programs</span></a>
           <a class="tile" href="#/bill"><strong>My bill</strong><span>Usage, charges and why your bill changed</span></a>
-          <a class="tile" href="#/pay"><strong>Pay</strong><span>Pay today or spread a past-due balance over a few months</span></a>
+          <a class="tile" href="#/pay"><strong>Pay</strong><span>Pay today, get a few more days, or spread a past-due balance over a few months</span></a>
+          <a class="tile" href="#/savings"><strong>Save money</strong><span>What each appliance costs, and what Time-of-Day would save at cheaper hours</span></a>
           <a class="tile" href="#/move"><strong>Move</strong><span>Move your service or stop it; smart meters switch remotely</span></a>
           <a class="tile" href="#/outages"><strong>Outages</strong><span>Current outages, check an address, report one; no sign-in needed</span></a>
           <a class="tile" href="#/impact"><strong>Impact</strong><span>Calls and truck rolls self-service avoids</span></a>
@@ -195,7 +197,7 @@
               <h2 id="bill-tips-title">Ways to manage it</h2>
               <p id="bill-budget"></p>
               <ul id="bill-tips"></ul>
-              <p class="muted small"><a href="#/account">Turn on budget billing</a> · <a href="#/pay">Pay or set up a payment arrangement</a></p>
+              <p class="muted small"><a href="#/savings">See how to lower your bill</a> · <a href="#/account">Turn on budget billing</a> · <a href="#/pay">Pay or set up a payment arrangement</a></p>
             </section>
           </div>
         </div>
@@ -267,11 +269,82 @@
             <p id="arr-receipt-note" class="note"></p>
             <button id="arr-done" type="button">Done</button>
           </section>
+          <section id="ext-card" class="card" aria-labelledby="ext-title" hidden>
+            <h2 id="ext-title">Need a few more days?</h2>
+            <p id="ext-intro"></p>
+            <form id="ext-form" novalidate>
+              <label for="ext-date">New due date</label>
+              <input id="ext-date" type="date">
+              <p id="ext-error" class="error" role="alert"></p>
+              <button id="ext-review-btn" type="submit" class="primary">Review new due date</button>
+            </form>
+          </section>
+          <p id="ext-unavailable" class="muted small" hidden></p>
+          <section id="ext-review" class="card review" aria-labelledby="ext-review-title" hidden>
+            <h2 id="ext-review-title">Review your new due date</h2>
+            <dl class="facts" id="ext-review-facts"></dl>
+            <p id="ext-review-terms" class="muted small"></p>
+            <div class="row">
+              <button id="ext-confirm" type="button" class="primary">Move my due date</button>
+              <button id="ext-change" type="button" class="link-button">Change</button>
+            </div>
+          </section>
+          <section id="ext-receipt" class="card receipt-card" aria-labelledby="ext-receipt-title" role="status" hidden>
+            <h2 id="ext-receipt-title">Due date moved</h2>
+            <dl class="facts" id="ext-receipt-facts"></dl>
+            <button id="ext-done" type="button">Done</button>
+          </section>
           <section id="pay-receipt" class="card receipt-card" aria-labelledby="pay-receipt-title" role="status" hidden>
             <h2 id="pay-receipt-title">Payment received</h2>
             <dl class="facts" id="pay-receipt-facts"></dl>
             <p id="pay-receipt-note" class="note"></p>
             <button id="pay-done" type="button">Done</button>
+          </section>
+        </div>
+      </section>
+
+      <section id="view-savings" aria-labelledby="savings-title" hidden>
+        <h1 id="savings-title">Save money</h1>
+        <p class="muted">See what each part of your home costs, and what the Time-of-Day rate would save if you run some of it at cheaper hours. Every figure is an estimate from your own last 12 bills.</p>
+        <div id="savings-signed-out" class="card">
+          <p>Sign in to see savings based on your own usage.</p>
+          <button id="savings-signin" type="button" class="primary">Sign in</button>
+        </div>
+        <div id="savings-area" hidden>
+          <p id="savings-status" class="muted" role="status"></p>
+          <section id="savings-verdict-card" class="card" aria-labelledby="savings-verdict-title" hidden>
+            <h2 id="savings-verdict-title">Time-of-Day rate for your home</h2>
+            <p id="savings-verdict" class="lead"></p>
+            <dl class="facts" id="savings-year"></dl>
+            <ul id="savings-tips"></ul>
+            <div class="row">
+              <button id="savings-switch" type="button" class="primary" hidden>Switch to Time-of-Day</button>
+            </div>
+            <p id="savings-error" class="error" role="alert"></p>
+          </section>
+          <section id="savings-review" class="card review" aria-labelledby="savings-review-title" hidden>
+            <h2 id="savings-review-title">Switch to the Time-of-Day rate?</h2>
+            <ul id="savings-review-terms"></ul>
+            <div class="row">
+              <button id="savings-confirm" type="button" class="primary">Switch to Time-of-Day</button>
+              <button id="savings-cancel" type="button" class="link-button">Not now</button>
+            </div>
+          </section>
+          <p id="savings-receipt" class="note" role="status" hidden></p>
+          <section class="card" aria-labelledby="savings-appliances-title" id="savings-appliances-card" hidden>
+            <h2 id="savings-appliances-title">Your latest bill, by appliance</h2>
+            <p id="savings-period" class="muted small"></p>
+            <div class="table-wrap">
+              <table class="lines savings-table">
+                <thead><tr><th scope="col">Appliance</th><th scope="col">Cost now</th><th scope="col">Time-of-Day, used as now</th><th scope="col">Time-of-Day, with the tip</th><th scope="col">Tip</th></tr></thead>
+                <tbody id="savings-rows"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="card" aria-labelledby="savings-periods-title" id="savings-periods-card" hidden>
+            <h2 id="savings-periods-title">Time-of-Day prices</h2>
+            <dl class="facts" id="savings-periods"></dl>
+            <p id="savings-switchback" class="muted small"></p>
           </section>
         </div>
       </section>

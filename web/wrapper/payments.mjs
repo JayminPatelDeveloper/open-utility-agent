@@ -23,6 +23,7 @@ export const PROGRAM_IDS = Object.freeze({
   paperless: "PAPERLESS",
   budget_billing: "BUDGET_BILLING",
   outage_alerts: "OUTAGE_ALERTS",
+  time_of_day: "TIME_OF_DAY",
 });
 
 function accountPath(session, op) {
@@ -62,6 +63,9 @@ function programDetails(q) {
   if (t.firstDraftDate) terms.push(`First automatic payment: ${readableDate(t.firstDraftDate)}.`);
   if (t.email) terms.push(`Bills will be emailed to ${maskEmail(t.email)}; paper bills stop ${t.paperBillsStop}.`);
   if (t.phone) terms.push(`Alerts will be sent by ${t.channel} to the phone ending ${String(t.phone).slice(-4)}.`);
+  if (t.rate) terms.push(`Your rate becomes ${t.rate}, starting with ${t.startsWith}.`);
+  if (t.periods) terms.push(...t.periods.map((p) => `${p.label}: ${p.hours}, ${p.winterCents}¢ per kWh in winter and ${p.summerCents}¢ in summer.`));
+  if (t.switchBack) terms.push(t.switchBack);
   return {
     program: PROGRAM_NAMES[q.program] ?? q.program,
     change: q.enroll ? "Turn on" : "Turn off",
@@ -85,6 +89,32 @@ function arrangementDetails(q) {
     clearsDisconnectNotice: Boolean(q.clearsDisconnectNotice),
     terms: q.keepTerms,
   };
+}
+
+/** Customer-safe review details for a due date extension quote. */
+function extensionDetails(q) {
+  return {
+    currentDueDate: q.currentDueDate,
+    newDueDate: q.newDueDate,
+    amountDue: money(q.amountDueCents),
+    lateFee: q.lateFee,
+    autopay: q.autopay ? "AutoPay will take the payment on the new due date." : null,
+    terms: q.terms,
+  };
+}
+
+/** POST /api/extensions/quote { newDueDate } */
+export async function quoteExtensionRequest(env, token, input, options = {}) {
+  const check = requireSession(env, token);
+  if (!check.ok) return { status: check.status, body: check.body };
+  const newDueDate = String(input?.newDueDate ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(newDueDate)) {
+    return { status: 400, body: { ok: false, reason: "invalid_input", field: "newDueDate", message: "Choose the new due date." } };
+  }
+  const res = await callTibco(env, accountPath(check.session, "extensions/quote"), withLedger(check.session, { ...options, method: "POST", body: { newDueDate } }));
+  if (!res.ok) return refusalOrFailure(res.error);
+  const quote = createQuote(check.session, "EXT", { newDueDate }, env);
+  return { status: 200, body: { ok: true, quote: { token: quote.token, expiresAt: quote.expiresAt, ...extensionDetails(res.body) } } };
 }
 
 /** POST /api/payments/quote { amountCents } */
@@ -152,6 +182,9 @@ function receiptFromEntry(entry) {
   if (entry.t === "SVC") {
     return { confirmation: entry.id, type: entry.o === "TRANSFER" ? "Transfer" : "Stop", moveDate: entry.m, duplicate: true, note: "This move was already scheduled." };
   }
+  if (entry.t === "EXT") {
+    return { confirmation: entry.id, newDueDate: entry.nd, duplicate: true, note: "This due date was already extended." };
+  }
   return { confirmation: entry.id, program: PROGRAM_NAMES[entry.p] ?? entry.p, change: entry.e ? "Turn on" : "Turn off", effectiveDate: entry.d, duplicate: true, note: "This change was already made." };
 }
 
@@ -160,11 +193,12 @@ const OPERATIONS = {
   PRG: { path: "programs", details: programDetails },
   ARR: { path: "arrangements", details: arrangementDetails },
   MOV: { path: "moves", details: moveView },
+  EXT: { path: "extensions", details: extensionDetails },
 };
 
 /**
  * Commits a reviewed quote. Shared by payments, program changes, arrangements and moves.
- * @param {"PAY"|"PRG"|"ARR"|"MOV"} kind
+ * @param {"PAY"|"PRG"|"ARR"|"MOV"|"EXT"} kind
  */
 async function commit(env, token, input, kind, options) {
   const check = requireSession(env, token);
@@ -215,6 +249,11 @@ export function commitProgramRequest(env, token, input, options = {}) {
 /** POST /api/arrangements { quoteToken } */
 export function commitArrangementRequest(env, token, input, options = {}) {
   return commit(env, token, input, "ARR", options);
+}
+
+/** POST /api/extensions { quoteToken } */
+export function commitExtensionRequest(env, token, input, options = {}) {
+  return commit(env, token, input, "EXT", options);
 }
 
 /** POST /api/moves { quoteToken } */

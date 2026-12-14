@@ -51,9 +51,17 @@ function render(page) {
   renderAccount(c);
   renderBill(page);
   renderPay(page);
+  renderSavings(page);
   renderMove(page);
   renderOutages(page);
   renderImpact(page.impact);
+
+  // Load savings advice the first time the savings section is shown while signed in.
+  if (page.section === "savings" && c && !page.savings && !page.savingsError && !savingsLoading) {
+    savingsLoading = true;
+    $("savings-status").textContent = "Comparing rates with your usage…";
+    page.getSavings().finally(() => { savingsLoading = false; });
+  }
 
   // Load bills the first time the bill section is shown while signed in.
   if (page.section === "bill" && c && !page.bills && !page.billsError && !billsLoading) {
@@ -64,6 +72,7 @@ function render(page) {
 }
 
 let billsLoading = false;
+let savingsLoading = false;
 let outagesLoading = false;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -256,9 +265,10 @@ function renderPay(page) {
 
   const pending = page.pending?.kind === "payment" ? page.pending : null;
   const receipt = page.lastReceipt?.kind === "payments" ? page.lastReceipt : null;
-  const busy = ["payment", "arrangement"].includes(page.pending?.kind) || ["payments", "arrangements"].includes(page.lastReceipt?.kind);
+  const busy = ["payment", "arrangement", "extension"].includes(page.pending?.kind) || ["payments", "arrangements", "extensions"].includes(page.lastReceipt?.kind);
   $("pay-form-card").hidden = busy;
   renderArrangement(page, busy);
+  renderExtension(page, busy);
   $("pay-review").hidden = !pending;
   $("pay-receipt").hidden = !receipt;
 
@@ -297,6 +307,94 @@ function renderPay(page) {
       ? receipt.note
       : receipt.clearsDisconnectNotice ? "Your past-due balance is paid and the scheduled disconnection is cancelled." : "";
   }
+}
+
+/** "Need a few more days?": move the current bill's due date, once in 12 months. */
+function renderExtension(page, busy) {
+  const c = page.customer;
+  const x = c.dueDateExtension ?? { available: false };
+  const pending = page.pending?.kind === "extension" ? page.pending : null;
+  const receipt = page.lastReceipt?.kind === "extensions" ? page.lastReceipt : null;
+  $("ext-card").hidden = busy || !x.available;
+  $("ext-unavailable").hidden = busy || x.available || !x.note;
+  $("ext-unavailable").textContent = x.status === "Extended" ? `Due date extended to ${formatDate(x.newDueDate)} (confirmation ${x.confirmation}). ${x.note}` : `Due date extension: ${x.note ?? ""}`;
+  if (x.available) {
+    $("ext-intro").textContent = `Your bill of ${x.amountDue} is due ${formatDate(x.currentDueDate)}. ${x.note}`;
+    const date = $("ext-date");
+    date.min = new Date(Date.parse(`${x.currentDueDate}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+    date.max = x.latestNewDueDate;
+    if (!date.value || date.value < date.min || date.value > date.max) date.value = x.latestNewDueDate;
+  }
+  $("ext-review").hidden = !pending;
+  if (pending) {
+    const q = pending.quote;
+    facts($("ext-review-facts"), [
+      ["Amount due", q.amountDue],
+      ["Due date now", formatDate(q.currentDueDate)],
+      ["New due date", formatDate(q.newDueDate)],
+      ["Late fee", q.lateFee],
+      q.autopay ? ["AutoPay", q.autopay] : null,
+    ]);
+    $("ext-review-terms").textContent = q.terms;
+  }
+  $("ext-receipt").hidden = !receipt;
+  if (receipt) {
+    facts($("ext-receipt-facts"), [
+      ["Confirmation", receipt.confirmation],
+      ["New due date", formatDate(receipt.newDueDate)],
+      receipt.amountDue ? ["Amount due", receipt.amountDue] : null,
+      receipt.duplicate ? ["Note", receipt.note] : null,
+    ]);
+  }
+}
+
+/** The savings advisor: Time-of-Day compared with the current rate, by appliance. */
+function renderSavings(page) {
+  const c = page.customer;
+  $("savings-signed-out").hidden = Boolean(c);
+  $("savings-area").hidden = !c;
+  if (!c) return;
+  const sv = page.savings;
+  $("savings-status").textContent = sv ? "" : page.savingsError ?? "";
+  for (const id of ["savings-verdict-card", "savings-appliances-card", "savings-periods-card"]) $(id).hidden = !sv;
+  const pending = page.pending?.kind === "program" && page.pending.program === "time_of_day" ? page.pending : null;
+  const receipt = page.lastReceipt?.kind === "programs" && /Time-of-Day/.test(page.lastReceipt.program ?? "") ? page.lastReceipt : null;
+  $("savings-review").hidden = !pending;
+  if (pending) {
+    $("savings-review-terms").replaceChildren(...pending.quote.terms.map((t) => {
+      const li = document.createElement("li");
+      li.textContent = t;
+      return li;
+    }));
+  }
+  $("savings-receipt").hidden = !receipt;
+  $("savings-receipt").textContent = receipt ? `Done: the Time-of-Day rate starts with your next bill. Confirmation ${receipt.confirmation}.` : "";
+  if (!sv) return;
+  $("savings-verdict").textContent = sv.verdict;
+  facts($("savings-year"), [
+    ["Last 12 months on your current rate", `${sv.year.onCurrentRate} (${sv.currentRate})`],
+    ["On Time-of-Day, using power as you do now", sv.year.onTimeOfDayNoChanges],
+    ["On Time-of-Day, with the tips below", sv.year.onTimeOfDayWithTips],
+  ]);
+  $("savings-tips").replaceChildren(...sv.topTips.map((t) => {
+    const li = document.createElement("li");
+    li.textContent = t;
+    return li;
+  }));
+  $("savings-switch").hidden = !sv.canSwitch || Boolean(pending) || Boolean(receipt);
+  $("savings-switch").textContent = sv.recommendSwitch ? "Switch to Time-of-Day" : "Switch to Time-of-Day anyway";
+  $("savings-period").textContent = `Latest bill: ${sv.latestBill.period}. ${sv.latestBill.onCurrentRate} on your current rate; ${sv.latestBill.onTimeOfDayNoChanges} on Time-of-Day as you use power now; ${sv.latestBill.onTimeOfDayWithTips} with the tips. ${sv.basedOn}`;
+  $("savings-rows").replaceChildren(...sv.appliances.map((a) => {
+    const tr = document.createElement("tr");
+    for (const text of [a.name, a.costNow, a.onTimeOfDayAsUsedNow, a.onTimeOfDayWithTip ? `${a.onTimeOfDayWithTip} (save ${a.monthlySavingWithTip})` : "—", a.tip ?? "Little to shift"]) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      tr.append(td);
+    }
+    return tr;
+  }));
+  facts($("savings-periods"), sv.timeOfDayRate.periods.map((p) => [p.name, `${p.hours}: ${p.price}`]));
+  $("savings-switchback").textContent = sv.timeOfDayRate.switchBack;
 }
 
 function renderImpact(impact) {
@@ -499,6 +597,42 @@ function wire() {
     if (!r.ok) $("prog-error").textContent = r.reason;
   });
   $("prog-cancel").addEventListener("click", () => page.cancelPending());
+  // Due date extension
+  $("ext-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("ext-error").textContent = "";
+    $("ext-review-btn").disabled = true;
+    const r = await page.quoteExtension($("ext-date").value);
+    $("ext-review-btn").disabled = false;
+    if (!r.ok) $("ext-error").textContent = r.reason;
+  });
+  $("ext-confirm").addEventListener("click", async () => {
+    $("ext-confirm").disabled = true;
+    const r = await page.extendDueDate(page.pending?.newDueDate);
+    $("ext-confirm").disabled = false;
+    if (!r.ok) $("ext-error").textContent = r.reason;
+  });
+  $("ext-change").addEventListener("click", () => page.cancelPending());
+  $("ext-done").addEventListener("click", () => page.clearReceipt());
+  // Savings advisor
+  $("savings-signin").addEventListener("click", () => {
+    page.openSignIn();
+    $("signin-username").focus();
+  });
+  $("savings-switch").addEventListener("click", async () => {
+    $("savings-error").textContent = "";
+    $("savings-switch").disabled = true;
+    const r = await page.quoteProgram("time_of_day", true);
+    $("savings-switch").disabled = false;
+    if (!r.ok) $("savings-error").textContent = r.reason;
+  });
+  $("savings-confirm").addEventListener("click", async () => {
+    $("savings-confirm").disabled = true;
+    const r = await page.setProgram("time_of_day", true);
+    $("savings-confirm").disabled = false;
+    if (!r.ok) $("savings-error").textContent = r.reason;
+  });
+  $("savings-cancel").addEventListener("click", () => page.cancelPending());
   $("bill-signin").addEventListener("click", () => {
     page.openSignIn();
     $("signin-username").focus();

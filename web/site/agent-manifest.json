@@ -89,7 +89,9 @@
       "find_service_address",
       "request_move",
       "get_outage_status",
-      "report_outage"
+      "report_outage",
+      "get_savings_advice",
+      "extend_due_date"
     ]
   }
 }

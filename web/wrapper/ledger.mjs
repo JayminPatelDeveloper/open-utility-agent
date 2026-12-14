@@ -8,7 +8,7 @@
 
 import { money } from "./masking.mjs";
 
-const PROGRAM_NAMES = { AUTOPAY: "AutoPay", PAPERLESS: "Paperless billing", BUDGET_BILLING: "Budget billing", OUTAGE_ALERTS: "Outage alerts" };
+const PROGRAM_NAMES = { AUTOPAY: "AutoPay", PAPERLESS: "Paperless billing", BUDGET_BILLING: "Budget billing", OUTAGE_ALERTS: "Outage alerts", TIME_OF_DAY: "Time-of-Day rate" };
 
 /** Options for callTibco that carry the session's ledger. */
 export function withLedger(session, options = {}) {
@@ -33,6 +33,12 @@ export function impactOf(entry, result) {
       paperBills: 0,
       disconnects: cleared ? 1 : 0,
     };
+  }
+  if (entry.t === "PRG" && entry.p === "TIME_OF_DAY") {
+    return { task: "rate_plan", label: `Time-of-Day rate ${entry.e ? "chosen" : "ended"} after a savings comparison`, truckRolls: 0, paperBills: 0, disconnects: 0 };
+  }
+  if (entry.t === "EXT") {
+    return { task: "due_date_extension", label: `Due date moved to ${entry.nd}`, truckRolls: 0, paperBills: 0, disconnects: 0 };
   }
   if (entry.t === "PRG") {
     return {

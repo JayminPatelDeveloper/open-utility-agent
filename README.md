@@ -19,6 +19,42 @@ date travel to each partner as **private context (`sly_data`)**, which no AI mod
 partner's window shows them for the customer to check. SWVP's chat gets back only
 confirmation numbers, dates and fees.
 
+## Why build this, when the website already has self-service?
+
+Most of what a utility customer needs is already online: pay, move, report an outage, read a
+meter. Customers still call, because:
+
+- **They can't find it, or don't know what to ask for.** A large share of contact-center calls
+  are about tasks the website already offers. The assistant turns "my bill is too high and I'm
+  short this month" into the right actions, with no menus to search.
+- **Forms do transactions; they don't explain or advise.** A form takes a payment. It can't say
+  *why* the bill went up (weather, usage, rate), or whether a payment arrangement, budget billing
+  or a due date extension fits this customer. The assistant explains with the customer's own
+  data, then acts.
+- **Real tasks cross forms and companies.** Moving means three websites, three logins and three
+  forms. Here it is one sentence: SWVP's agent asks the City's and the gas company's agents,
+  and each company still checks its own login in its own window.
+
+How this differs from a typical website chatbot:
+
+- **It does the work, safely.** Scripted chatbots answer FAQs and hand anything transactional
+  to a person. This assistant calls the page's own operations, through the same API wrapper and
+  utility systems (TIBCO) the website uses, and the page asks the customer before anything
+  irreversible. There is no separate chatbot back end to build or keep in sync.
+- **Other agents can reach the utility.** The site publishes its agent network (the open
+  agentic web), so other organizations' agents, and in time people's own assistants, can call
+  it with the customer's consent. The utility becomes reachable by agents, not only by people
+  on its pages.
+- **Personal data stays out of AI models.** Agents share intent; personal details such as a new
+  home address travel between companies as private context (`sly_data`) that no model reads,
+  and logins stay with each company.
+- **It runs in the customer's browser, on the model they choose** (or the site's free model),
+  so the utility pays nothing per conversation when customers bring their own key.
+
+What it means for a contact center: fewer calls for tasks the website already supports, shorter
+calls for the rest, and fewer truck rolls (remote meter switching, meter pings before a crew is
+sent). The **Impact** page counts these from real actions in the demo.
+
 ## Architecture
 
 ```
@@ -119,6 +155,18 @@ Stop with **Ctrl+C**.
   The policy is fictional and lives in one place, `tibco-mock/services/cis.mjs`
   (`ARRANGEMENT_RULES`); the account summary carries the choices, so the page and the
   assistant always offer what the system would accept.
+- **Save money** (Save money page, or ask the assistant "How can I lower my bill?"): compares
+  the fictional **Time-of-Day rate (TOD-1)** with the customer's current rate over their last 12
+  bills, and splits the latest bill by appliance: what laundry, the water heater or an electric
+  car cost now, and what they would cost on Time-of-Day if run after 10 pm. It says plainly when
+  Time-of-Day would cost more without changes, and offers the switch (a confirmed program change)
+  only when it saves money. Try Maria (water heater, heat pump, laundry), Priya (electric car)
+  and James (standard meter: needs a smart meter first). Rates and appliance profiles:
+  `tibco-mock/data/usage.mjs` (the mock MDMS's usage insights).
+- **Due date extension** (Pay page, or ask "Can I pay a few days late?"): moves a bill that is not
+  yet past due up to 10 days later, once in 12 months, with no late fee. A customer with a
+  past-due balance is offered a payment arrangement instead. Rules: `EXTENSION_RULES` in
+  `tibco-mock/services/cis.mjs`. Try Maria (eligible) and James (past due).
 - **Move** (Move page, or ask the assistant): transfer service to a new address in the
   service area, or stop it. The new address comes from an address search (`/api/addresses`,
   public). A **smart meter** is read and switched remotely at 12:01 am on any day; a

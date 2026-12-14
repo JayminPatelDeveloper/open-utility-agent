@@ -19,7 +19,7 @@ export function money(cents) {
 }
 
 const METER_LABELS = { AMI: "Smart meter", LEGACY_AMR: "Standard meter (read on site)" };
-const PROGRAM_KEYS = { AUTOPAY: "autopay", PAPERLESS: "paperless", BUDGET_BILLING: "budgetBilling", OUTAGE_ALERTS: "outageAlerts" };
+const PROGRAM_KEYS = { AUTOPAY: "autopay", PAPERLESS: "paperless", BUDGET_BILLING: "budgetBilling", OUTAGE_ALERTS: "outageAlerts", TIME_OF_DAY: "timeOfDay" };
 
 /**
  * Builds the customer-facing account summary from a CIS GetAccountSummary body.
@@ -38,7 +38,7 @@ export function toAccountSummary(body) {
     serviceAddress: `${account.premise.line1}, ${account.premise.city}`,
     meterType: METER_LABELS[account.meter.type] ?? "Meter",
     smartMeter: account.meter.type === "AMI",
-    ratePlan: `${account.rateName} (${account.rateCode})`,
+    ratePlan: programs.timeOfDay ? `${account.rateName} (${account.rateCode}); Time-of-Day (TOD-1) starts with the next bill` : `${account.rateName} (${account.rateCode})`,
     balance: money(b.currentBalanceCents),
     balanceCents: b.currentBalanceCents,
     pastDue: money(b.pastDueCents),
@@ -51,6 +51,7 @@ export function toAccountSummary(body) {
       : null,
     paymentArrangement: arrangementView(account.arrangement),
     arrangementOptions: arrangementOfferView(account.arrangementOffer),
+    dueDateExtension: extensionView(account.extension, account.extensionOffer),
     scheduledMove: account.serviceOrder ? { confirmation: account.serviceOrder.id, ...moveView(account.serviceOrder) } : null,
     moveDates: account.moveWindow ?? null,
     programs,
@@ -80,6 +81,21 @@ export function arrangementView(a) {
   };
 }
 
+/** A due date extension already made, or what one would allow now. */
+export function extensionView(extension, offer) {
+  if (extension) {
+    return { status: "Extended", confirmation: extension.id, originalDueDate: extension.originalDueDate, newDueDate: extension.newDueDate, available: false, note: "One extension is allowed in 12 months." };
+  }
+  if (!offer?.eligible) return { available: false, note: offer?.reason ?? "Due date extensions are not available right now." };
+  return {
+    available: true,
+    currentDueDate: offer.currentDueDate,
+    latestNewDueDate: offer.latestDate,
+    amountDue: money(offer.amountDueCents),
+    note: `The current bill's due date can move up to ${offer.maxDays} days later, once in 12 months, with no late fee.`,
+  };
+}
+
 /** What a new arrangement would look like now, or why one is not available. */
 export function arrangementOfferView(o) {
   if (!o) return { available: false, note: "Payment arrangements are not available right now." };
@@ -98,7 +114,7 @@ export function arrangementOfferView(o) {
   };
 }
 
-export const PROGRAM_NAMES = Object.freeze({ AUTOPAY: "AutoPay", PAPERLESS: "Paperless billing", BUDGET_BILLING: "Budget billing", OUTAGE_ALERTS: "Outage alerts" });
+export const PROGRAM_NAMES = Object.freeze({ AUTOPAY: "AutoPay", PAPERLESS: "Paperless billing", BUDGET_BILLING: "Budget billing", OUTAGE_ALERTS: "Outage alerts", TIME_OF_DAY: "Time-of-Day rate" });
 
 /** "2026-12-23" → "Wed, Dec 23, 2026" */
 export function readableDate(iso) {

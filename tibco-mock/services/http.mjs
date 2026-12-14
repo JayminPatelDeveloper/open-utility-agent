@@ -44,7 +44,8 @@ export function readLedger(req) {
       (e?.t === "SVC" && ["TRANSFER", "STOP"].includes(e.o) && (e.p === null || typeof e.p === "string") &&
         /^\d{4}-\d{2}-\d{2}$/.test(e.m) && typeof e.k === "string") ||
       (e?.t === "OUT" && typeof e.p === "string" && ["HAZARD", "MERGED", "METER_HAS_POWER", "CUSTOMER_SIDE", "NEW"].includes(e.o) &&
-        typeof e.k === "string"));
+        typeof e.k === "string") ||
+      (e?.t === "EXT" && /^\d{4}-\d{2}-\d{2}$/.test(e.nd) && typeof e.k === "string"));
   } catch {
     return [];
   }

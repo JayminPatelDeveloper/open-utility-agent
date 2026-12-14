@@ -13,6 +13,7 @@ const SECTIONS = Object.freeze({
   account: "My account",
   bill: "My bill",
   pay: "Pay",
+  savings: "Save money",
   move: "Move",
   outages: "Outages",
   impact: "Impact",
@@ -23,9 +24,10 @@ export const PROGRAMS = Object.freeze({
   paperless: "Paperless billing",
   budget_billing: "Budget billing",
   outage_alerts: "Outage alerts",
+  time_of_day: "Time-of-Day rate",
 });
 
-const PROGRAM_KEYS = Object.freeze({ autopay: "autopay", paperless: "paperless", budget_billing: "budgetBilling", outage_alerts: "outageAlerts" });
+const PROGRAM_KEYS = Object.freeze({ autopay: "autopay", paperless: "paperless", budget_billing: "budgetBilling", outage_alerts: "outageAlerts", time_of_day: "timeOfDay" });
 
 const COMING_SOON = Object.freeze([
   "photo reports of streetlight and tree hazards",
@@ -64,6 +66,7 @@ const PROGRAM_LABELS = Object.freeze({
   paperless: "Paperless billing",
   budgetBilling: "Budget billing",
   outageAlerts: "Outage alerts",
+  timeOfDay: "Time-of-Day rate",
 });
 
 /** The account summary as the agent reads it: programs in plain words, not field names. */
@@ -144,7 +147,7 @@ class PortalPage {
         ? null
         : "The visitor is not signed in. Only the visitor can sign in, with the Sign in form at the top of this page. Never ask for a username or password in chat.",
       availableNow: signedIn
-        ? ["account summary: balance, due date, past-due amount, meter type, rate plan, programs", "bill details, 13 months of usage and why the latest bill changed", "paying the bill from the bank account on file", "turning AutoPay, paperless billing, budget billing and outage alerts on or off", "a payment arrangement that spreads a past-due balance over a few months (see arrangementOptions)", "moving: transfer service to a new address in our service area, or stop service (dates within moveDates; see scheduledMove)", "outages: the current outage list, outage status for an address, and reporting an outage (their own address by default, with a smart meter check)", "the Impact page"]
+        ? ["account summary: balance, due date, past-due amount, meter type, rate plan, programs", "bill details, 13 months of usage and why the latest bill changed", "paying the bill from the bank account on file", "turning AutoPay, paperless billing, budget billing and outage alerts on or off", "saving money: the Time-of-Day rate compared with the current rate using the customer's own usage, with what each appliance costs and how much moving it to cheaper hours saves", "a due date extension for a bill that is not yet past due (see dueDateExtension)", "a payment arrangement that spreads a past-due balance over a few months (see arrangementOptions)", "moving: transfer service to a new address in our service area, or stop service (dates within moveDates; see scheduledMove)", "outages: the current outage list, outage status for an address, and reporting an outage (their own address by default, with a smart meter check)", "the Impact page"]
         : ["outages: the current outage list, outage status for any address in our area, and reporting an outage at an address", "looking up whether a service address is in our area", "the Impact page", "signing in on the page to see an account summary"],
       comingSoon: [...COMING_SOON],
       contact: { ...CONTACT },
@@ -228,6 +231,53 @@ class PortalPage {
       explanation: structuredClone(result.explanation),
       history: result.history.map(({ month, days, kwh, amount, status }) => ({ month, days, kwh, amount, status })),
     };
+  }
+
+  /**
+   * The savings advisor: the Time-of-Day rate compared with the current rate, using the
+   * visitor's own usage, and what each appliance would cost at cheaper hours.
+   */
+  async getSavings() {
+    if (!ApiClient.hasSession()) {
+      this.savings = null;
+      return { ok: false, reason: "The visitor is not signed in. Savings advice needs sign-in on the page." };
+    }
+    const result = await ApiClient.savings();
+    if (result.ok) {
+      this.savings = result.savings;
+      this.savingsError = null;
+    } else {
+      if (result.reason === "sign_in_required") this.setCustomer(null);
+      this.savingsError = result.message || "Savings advice could not be loaded.";
+    }
+    this.notify();
+    return result.ok ? { ok: true, savings: structuredClone(result.savings) } : { ok: false, reason: this.savingsError };
+  }
+
+  /**
+   * Reviews moving the current bill's due date, with no side effects.
+   * @param {string} newDueDate YYYY-MM-DD, after the due date and within customer.dueDateExtension.
+   */
+  async quoteExtension(newDueDate) {
+    if (!this.customer) return { ok: false, reason: "The visitor is not signed in. Due date extensions need sign-in on the page." };
+    const result = await ApiClient.quote("extensions", { newDueDate });
+    if (!result.ok) {
+      this.pending = null;
+      this.notify();
+      return { ok: false, reason: result.message || "The extension could not be reviewed." };
+    }
+    this.pending = { kind: "extension", newDueDate, quote: result.quote };
+    this.notify();
+    return { ok: true, quote: publicQuote(result.quote) };
+  }
+
+  /** Moves the due date after a review of the same date (quoteExtension). */
+  async extendDueDate(newDueDate) {
+    const p = this.pending;
+    if (!p || p.kind !== "extension" || p.newDueDate !== newDueDate) {
+      return { ok: false, reason: "Review the extension first, so the visitor sees the new due date." };
+    }
+    return this.commitPending("extensions");
   }
 
   /** Program ids for the agent's schema. */
@@ -469,6 +519,7 @@ class PortalPage {
     }
     if (result.customer) this.setCustomer(result.customer);
     this.bills = null;
+    this.savings = null;
     this.lastReceipt = { kind, ...result.receipt };
     this.notify();
     return { ok: true, receipt: structuredClone(result.receipt), impact: result.impact ? result.impact.label : null };
@@ -486,7 +537,8 @@ class PortalPage {
     this.outageStatus = null;
     this.localActivity = [];
     this.impact.setEvents([]);
-    if (["account", "bill", "pay", "move"].includes(this.section)) this.section = "home";
+    this.savings = null;
+    if (["account", "bill", "pay", "savings", "move"].includes(this.section)) this.section = "home";
     this.notify();
     return { ok: true };
   }

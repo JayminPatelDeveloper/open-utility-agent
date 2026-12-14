@@ -112,6 +112,10 @@ export class ApiClient {
   }
 
   /** The signed-in customer's masked account summary. */
+  static async savings() {
+    return ApiClient.request("/api/savings", { auth: true });
+  }
+
   static async accountSummary() {
     return ApiClient.request("/api/account/summary", { auth: true });
   }

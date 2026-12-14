@@ -25,6 +25,8 @@ class SiteActions {
     actions.register(SiteActions.payBillAction());
     actions.register(SiteActions.setProgramAction());
     actions.register(SiteActions.setUpArrangementAction());
+    actions.register(SiteActions.savingsAction());
+    actions.register(SiteActions.extendDueDateAction());
     actions.register(SiteActions.findAddressAction());
     actions.register(SiteActions.requestMoveAction());
     actions.register(SiteActions.outageStatusAction());
@@ -38,7 +40,7 @@ class SiteActions {
   static readStateAction() {
     return {
       name: "get_portal_state",
-      description: "Read the portal state: sign-in, the masked account summary (balance, due date, past due, disconnection notice, meter, programs, arrangement options, scheduled move, move dates), the section on screen, what the site offers and contact numbers. Call it in each turn that needs account facts.",
+      description: "Read the portal state: sign-in, the masked account summary (balance, due date, past due, disconnection, meter, programs, extension and arrangement options, scheduled move, move dates), the section on screen, what the site offers and contacts. Call it in each turn that needs account facts.",
       effect: "read",
       inputSchema: {
         type: "object",
@@ -77,7 +79,7 @@ class SiteActions {
   static billDetailsAction() {
     return {
       name: "get_bill_details",
-      description: "Read the signed-in visitor's latest and previous bill, 13 bills of usage and why the bill changed (drivers, last year, budget billing estimate, tips). Call it in each turn with a bill, usage or budget billing question.",
+      description: "Read the signed-in visitor's latest and previous bill, 13 bills of usage and why the bill changed (drivers, last year, budget billing estimate, tips). Call it in each turn with a bill or usage question.",
       effect: "read",
       inputSchema: {
         type: "object",
@@ -128,7 +130,7 @@ class SiteActions {
   static openSignInAction() {
     return {
       name: "open_sign_in",
-      description: "Open the page's sign-in form. Only the visitor types their username and password there; you never see them.",
+      description: "Open the page's sign-in form, where only the visitor types their login.",
       effect: "write",
       inputSchema: {
         type: "object",
@@ -145,13 +147,12 @@ class SiteActions {
   }
 
   /**
-   * Irreversible: pay the bill from the bank account on file. The browser shows the
-   * visitor a confirmation dialog built from the site's own review first.
+   * Irreversible: pay the bill from the bank account on file.
    */
   static payBillAction() {
     return {
       name: "pay_bill",
-      description: "Pay the signed-in visitor's bill today from the bank account on file. The browser shows the amount to confirm. Returns the receipt.",
+      description: "Pay the signed-in visitor's bill today from the bank account on file. Returns the receipt.",
       effect: "irreversible",
       inputSchema: {
         type: "object",
@@ -181,7 +182,7 @@ class SiteActions {
   static setProgramAction() {
     return {
       name: "set_program",
-      description: "Turn AutoPay, paperless billing, budget billing or outage alerts on or off. The browser shows the terms to confirm. Returns the confirmation.",
+      description: "Turn AutoPay, paperless billing, budget billing, outage alerts or the Time-of-Day rate on or off. Returns the confirmation.",
       effect: "irreversible",
       inputSchema: {
         type: "object",
@@ -215,7 +216,7 @@ class SiteActions {
   static setUpArrangementAction() {
     return {
       name: "set_up_payment_arrangement",
-      description: "Spread the past-due balance: a down payment today and equal installments on the next bills. The browser shows the schedule to confirm. Returns the confirmation.",
+      description: "Spread the past-due balance: a down payment today and equal installments on the next bills. Returns the confirmation.",
       effect: "irreversible",
       inputSchema: {
         type: "object",
@@ -239,11 +240,40 @@ class SiteActions {
     return App.page.setUpArrangement(args.months);
   }
 
+  /** Read: the savings advisor (Time-of-Day rate compared, by appliance). */
+  static savingsAction() {
+    return {
+      name: "get_savings_advice",
+      description: "Savings advice from the signed-in visitor's own usage: Time-of-Day compared with their rate, each appliance's cost and saving at cheaper hours, top tips.",
+      effect: "read",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      execute: () => App.page.getSavings(),
+    };
+  }
+
+  /** Irreversible: move the current bill's due date (once in 12 months). */
+  static extendDueDateAction() {
+    return {
+      name: "extend_due_date",
+      description: "Move the current bill's due date later, when the visitor asks for more time and dueDateExtension.available is true. Returns the confirmation.",
+      effect: "irreversible",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["newDueDate"],
+        properties: {
+          newDueDate: { type: "string", format: "date", minLength: 10, maxLength: 10, description: "YYYY-MM-DD, up to dueDateExtension.latestNewDueDate." },
+        },
+      },
+      execute: (args) => App.page.extendDueDate(args.newDueDate),
+    };
+  }
+
   /** Read: look up service addresses (public; no account data). */
   static findAddressAction() {
     return {
       name: "find_service_address",
-      description: "Look up a service address (no sign-in needed). Returns up to 5 matches with addressId, meter type and whether it is available for a move-in.",
+      description: "Look up a service address (no sign-in needed): up to 5 matches with addressId, meter type and whether it is free for a move-in.",
       effect: "read",
       inputSchema: {
         type: "object",
@@ -263,13 +293,12 @@ class SiteActions {
   }
 
   /**
-   * Irreversible: schedule a move. The browser shows the visitor what happens at each
-   * address, the final bill estimate, any deposit and the programs first.
+   * Irreversible: schedule a move.
    */
   static requestMoveAction() {
     return {
       name: "request_move",
-      description: "Schedule a move: transfer (stop here, start at newAddressId on moveDate) or stop. The browser shows each address's meter handling, the final bill and any deposit to confirm. Returns the service order number.",
+      description: "Schedule a move: transfer (stop here, start at newAddressId on moveDate) or stop. Returns the service order number.",
       effect: "irreversible",
       inputSchema: {
         type: "object",
@@ -297,7 +326,7 @@ class SiteActions {
   static outageStatusAction() {
     return {
       name: "get_outage_status",
-      description: "Outage status for an address, or for the signed-in visitor's home when addressId is left out: known outage with crew and restoration time, planned outages, an earlier report. Also lists all current outages. Needs no sign-in with an address.",
+      description: "Outage status for an address (or the signed-in visitor's home if addressId is left out): known outage, crew, restoration time, planned outages, an earlier report, and all current outages. No sign-in needed with an address.",
       effect: "read",
       inputSchema: {
         type: "object",
@@ -324,13 +353,12 @@ class SiteActions {
   }
 
   /**
-   * Irreversible: report an outage. The browser shows the visitor the address and what
-   * will happen first.
+   * Irreversible: report an outage.
    */
   static reportOutageAction() {
     return {
       name: "report_outage",
-      description: "Report an outage at an address with service; leave addressId out for the signed-in visitor's home, whose smart meter is checked first. Call it with breakerChecked true when the visitor says they checked their breaker and still have no power. The browser shows the details to confirm. Returns the reference and next steps.",
+      description: "Report an outage at an address with service; leave addressId out for the signed-in visitor's home, whose smart meter is checked first. Call it with breakerChecked true when the visitor says they checked their breaker and still have no power. Returns the reference and next steps.",
       effect: "irreversible",
       inputSchema: {
         type: "object",

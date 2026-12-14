@@ -21,7 +21,7 @@ export class AssistantMount {
   static modelNote = "";
   static accountNote = "";
 
-  static GREETING = "Hi! I can explain your bill, take a payment, spread a past-due balance over a few months, turn programs on or off, move or stop your service, and check or report outages. Moving? I can also ask the City of Sunvale to move your water and Desert Peak Gas to move your gas. You confirm every change.";
+  static GREETING = "Hi! I can explain your bill, show how to lower it with the Time-of-Day rate, take a payment, give you a few more days or spread a past-due balance over a few months, turn programs on or off, move or stop your service, and check or report outages. Moving? I can also ask the City of Sunvale to move your water and Desert Peak Gas to move your gas. You confirm every change.";
 
   /**
    * The confirmation dialog's words for each irreversible action. Name each button after
@@ -52,6 +52,12 @@ export class AssistantMount {
       sentence: "Southwest Valley Power will schedule the service order below. To change it later, call customer care.",
       confirm: "Schedule it",
       decline: "Not now",
+    },
+    extend_due_date: {
+      title: "Move your due date?",
+      sentence: "Southwest Valley Power will move your current bill's due date. One extension is allowed in 12 months.",
+      confirm: "Move my due date",
+      decline: "Keep the due date",
     },
     set_up_payment_arrangement: {
       title: "Set up this payment arrangement?",
@@ -473,6 +479,24 @@ export class AssistantMount {
       if (q.programs.notes.length) {
         details["Programs"] = q.programs.notes.join(" ");
       }
+      return details;
+    }
+    if (action === "extend_due_date") {
+      const review = await App.page.quoteExtension(args.newDueDate);
+      if (!review.ok) {
+        return { refusal: review.reason };
+      }
+      const q = review.quote;
+      const details = {
+        "Amount due": q.amountDue,
+        "Due date now": AssistantMount.readableDate(q.currentDueDate),
+        "New due date": AssistantMount.readableDate(q.newDueDate),
+        "Late fee": q.lateFee,
+      };
+      if (q.autopay) {
+        details["AutoPay"] = q.autopay;
+      }
+      details["Terms"] = q.terms;
       return details;
     }
     if (action === "set_up_payment_arrangement") {

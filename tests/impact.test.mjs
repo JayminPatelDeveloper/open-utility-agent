@@ -8,8 +8,8 @@ test("yearly projection: contact center, field visits and paper, from the assump
   const m = new ImpactModel();
   const p = m.projection();
   assert.equal(p.contacts, 90000);
-  assert.equal(p.hours, 9500);
-  assert.equal(Math.round(p.dollars), 627000);
+  assert.equal(p.hours, 10313);
+  assert.equal(Math.round(p.dollars), 680625);
   assert.equal(p.truckRolls, 12000 * 0.7 * 2 + 3000);
   assert.equal(p.fieldDollars, p.truckRolls * 175);
   assert.equal(p.paperBills, 72000);
