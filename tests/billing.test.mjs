@@ -37,7 +37,7 @@ test("13 contiguous bills ending with an open bill", () => {
 
 test("Maria's explanation: longer period, colder weather, more use, higher tier", () => {
   const h = getBillHistory("4421002177", NOW).body;
-  const e = explainBills(h.bills, h.tariff, h.programs, 0);
+  const e = explainBills(h.bills, h.tariff, h.programs, h.budgetBillingOffer);
   assert.ok(e.change.amountCents > 0);
   const byKey = Object.fromEntries(e.drivers.map((d) => [d.key, d]));
   assert.match(byKey.days.detail, /33 days, 4 more/);
@@ -50,9 +50,9 @@ test("Maria's explanation: longer period, colder weather, more use, higher tier"
   assert.match(e.budgetBilling.estimatedMonthlyAmount, /^\$\d+\.00$/);
 });
 
-test("budget billing is not offered with a past-due balance", () => {
+test("budget billing is not offered with a past-due balance (the rule is CIS's)", () => {
   const h = getBillHistory("4421002208", NOW).body;
-  const e = explainBills(h.bills, h.tariff, h.programs, 18710);
+  const e = explainBills(h.bills, h.tariff, h.programs, h.budgetBillingOffer);
   assert.equal(e.budgetBilling.eligible, false);
   assert.match(e.budgetBilling.note, /past-due/);
 });

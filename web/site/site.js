@@ -110,6 +110,7 @@ export class AssistantMount {
       }
       AssistantMount.addLogButton();
       AssistantMount.watchIdentity();
+      AssistantMount.watchTiming(booted.engine.trace);
       return booted.engine;
     } catch (error) {
       // The page must keep working without the assistant.
@@ -193,6 +194,120 @@ export class AssistantMount {
     });
     chat.after(button);
     sync();
+  }
+
+  /** Short names for the agents in the timing line, by agent name. */
+  static AGENT_NAMES = {
+    swvp_service_desk: "front desk",
+    swvp_billing: "billing",
+    swvp_service_orders: "service orders",
+    swvp_outages: "outages",
+    sunvale_utilities_desk: "City of Sunvale",
+    desert_peak_gas_desk: "Desert Peak Gas",
+  };
+
+  /**
+   * Under each answer, a small line with how long it took, how many model calls it
+   * needed and which agents worked on it, such as "Answered in 9.2 s · 4 model calls
+   * (6.1 s) · front desk → billing". It reads the runtime's own trace events (the same
+   * ones the execution log shows), so the runtime stays an unchanged copy. Total time
+   * includes the time the visitor spends on confirmations and partner windows; model
+   * time does not.
+   *
+   * :param trace: The engine's TraceBus.
+   */
+  static watchTiming(trace) {
+    if (!trace?.addEventListener) return;
+    let turn = null;
+    trace.addEventListener("event", ({ detail: ev }) => {
+      if (ev.kind === "run" && !ev.parent && ev.phase === "start") {
+        turn = { id: ev.id, startedAt: ev.t, calls: 0, modelMs: 0, agents: [] };
+        return;
+      }
+      if (!turn) return;
+      if (ev.kind === "model_call" && ev.phase === "end") {
+        turn.calls += 1;
+        turn.modelMs += ev.durationMs || 0;
+      } else if (ev.kind === "agent" && ev.phase === "start") {
+        const name = AssistantMount.AGENT_NAMES[ev.agent];
+        if (name && turn.agents.at(-1) !== name) turn.agents.push(name);
+      } else if (ev.kind === "run" && ev.id === turn.id && ev.phase === "end") {
+        const done = turn;
+        turn = null;
+        AssistantMount.showTiming(AssistantMount.timingText(done, ev.t, ev.status));
+      }
+    });
+  }
+
+  /**
+   * The timing line's words. Plain data in, text out, so tests can check it.
+   *
+   * :param turn: {startedAt, calls, modelMs, agents} collected for one message.
+   * :param endedAt: performance.now() when the message ended.
+   * :param status: The run's status: "ok", or "error" when it stopped.
+   * :return: The line.
+   */
+  static timingText(turn, endedAt, status = "ok") {
+    const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+    const parts = [
+      `${status === "error" ? "Stopped after" : "Answered in"} ${seconds(endedAt - turn.startedAt)}`,
+      `${turn.calls} model call${turn.calls === 1 ? "" : "s"} (${seconds(turn.modelMs)})`,
+    ];
+    if (turn.agents.length) parts.push(turn.agents.join(" → "));
+    return parts.join(" · ");
+  }
+
+  /**
+   * Add the timing line at the end of the chat, once the answer and any widgets are on
+   * the page (the runtime removes its "working" line when the message is done).
+   *
+   * :param text: The line.
+   */
+  static showTiming(text) {
+    const msgs = globalThis.document?.querySelector("#agent-app #ns-msgs");
+    if (!msgs) return;
+    const startedAt = Date.now();
+    const place = () => {
+      if (msgs.querySelector(".ns-turn-status") && Date.now() - startedAt < 3000) {
+        setTimeout(place, 100);
+        return;
+      }
+      AssistantMount.removeRecordLines(msgs);
+      const line = document.createElement("div");
+      line.className = "swvp-timing";
+      line.textContent = text;
+      msgs.appendChild(line);
+      msgs.scrollTop = msgs.scrollHeight;
+    };
+    setTimeout(place, 50);
+  }
+
+  /**
+   * The runtime keeps a "CRUSE presentation turn: s123" line in the chat history after a
+   * widget, and a model sometimes copies it into an answer. It means nothing to the
+   * visitor, so the page takes it out of the answers it shows.
+   */
+  static RECORD_LINE = /^\s*CRUSE presentation turn:\s*\S+\s*$/;
+
+  /**
+   * Remove copied record lines from the answers on screen.
+   *
+   * :param root: The chat's message list.
+   */
+  static removeRecordLines(root) {
+    const lines = new RegExp(AssistantMount.RECORD_LINE.source, "gm");
+    const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const found = [];
+    while (walker.nextNode()) {
+      if (walker.currentNode.nodeValue.includes("CRUSE presentation turn:")) found.push(walker.currentNode);
+    }
+    for (const node of found) {
+      const parent = node.parentElement;
+      node.nodeValue = node.nodeValue.replace(lines, "").trim() ? node.nodeValue.replace(lines, "") : "";
+      if (!node.nodeValue) node.remove();
+      // Drop the paragraph too when nothing else is left in it.
+      if (parent && parent !== root && !parent.textContent.trim()) parent.remove();
+    }
   }
 
   /**

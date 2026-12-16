@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { extensionOffer, getAccountSummary, getSavingsAnalysis, postExtension, quoteExtension, quoteProgramChange, accountState } from "../tibco-mock/services/cis.mjs";
+import { extensionOffer, getAccountSummary, getSavingsAnalysis, postArrangement, postExtension, quoteExtension, quoteProgramChange, accountState } from "../tibco-mock/services/cis.mjs";
 import { CUSTOMERS } from "../tibco-mock/data/customers.mjs";
 import { savingsView } from "../web/wrapper/savings.mjs";
 import { extensionView } from "../web/wrapper/masking.mjs";
@@ -86,4 +86,45 @@ test("extension: a bill not yet past due can move up to 10 days, once; past due 
   const offer = extensionOffer(james, NOW);
   assert.equal(offer.eligible, false);
   assert.match(offer.reason, /payment arrangement/);
+});
+
+test("an extension offers a few ready-made new due dates from CIS, ending with the latest allowed", () => {
+  const offer = getAccountSummary(MARIA, NOW).body.account.extensionOffer;
+  assert.deepEqual(offer.dateChoices, ["2027-01-01", "2027-01-03", "2027-01-05", "2027-01-08"]);
+  const view = extensionView(null, offer);
+  assert.deepEqual(view.dateChoices[0], { date: "2027-01-01", label: "Fri, Jan 1, 2027" });
+});
+
+test("the Time-of-Day recommendation is MDMS's rule, not the wrapper's or the agent's", () => {
+  const maria = getSavingsAnalysis(MARIA, NOW).body.timeOfDayOffer;
+  assert.equal(maria.canSwitch, true);
+  assert.equal(maria.recommended, true);
+  assert.ok(maria.yearlySavingCents >= maria.minYearlySavingCents);
+  const james = getSavingsAnalysis(JAMES, NOW).body.timeOfDayOffer;
+  assert.equal(james.canSwitch, false, "standard meter");
+  assert.equal(james.recommended, false);
+  assert.equal(savingsView(getSavingsAnalysis(MARIA, NOW).body).recommendSwitch, true);
+});
+
+test("extension: none while a payment arrangement is active, even with nothing past due", () => {
+  const arranged = postArrangement(JAMES, { months: 3, idempotencyKey: "arr-key-0001" }, [], NOW);
+  assert.equal(arranged.status.code, "0000");
+  const ledger = [arranged.body.entry];
+  const account = getAccountSummary(JAMES, NOW, ledger).body.account;
+  assert.equal(account.billing.pastDueCents, 0, "the arrangement took the past-due balance");
+  assert.equal(account.extensionOffer.eligible, false);
+  assert.equal(account.extensionOffer.code, "3604");
+  assert.match(account.extensionOffer.reason, /active payment arrangement/);
+  const due = account.billing.dueDate;
+  const later = new Date(Date.parse(due) + 3 * 86400000).toISOString().slice(0, 10);
+  assert.equal(quoteExtension(JAMES, { newDueDate: later }, ledger, NOW).status.code, "3604");
+});
+
+test("a tip that would not lower the cost is not shown", () => {
+  for (const account of [MARIA, JAMES, PRIYA]) {
+    const v = savingsView(getSavingsAnalysis(account, NOW).body);
+    for (const row of v.appliances) {
+      if (row.tip) assert.ok(row.monthlySavingWithTip && row.monthlySavingWithTip !== "$0.00", `${account} ${row.name}: a tip saves money`);
+    }
+  }
 });

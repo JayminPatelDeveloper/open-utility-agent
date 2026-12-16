@@ -25,11 +25,32 @@ export const PROGRAMS = Object.freeze(["AUTOPAY", "PAPERLESS", "BUDGET_BILLING",
 /**
  * Due date extension policy (fictional). A customer whose current bill is not yet past due
  * can move its due date up to maxDays later, once in 12 months, with no late fee. A
- * customer with a past-due balance gets a payment arrangement instead.
+ * customer with a past-due balance gets a payment arrangement instead, and an account on an
+ * active arrangement gets no extension: the two are not stacked.
  */
 export const EXTENSION_RULES = Object.freeze({
   maxDays: 10,
   perTwelveMonths: 1,
+  choiceDays: Object.freeze([3, 5, 7]), // new due dates offered, plus the latest allowed
+});
+
+/**
+ * Budget billing policy (fictional). The monthly amount is the average of the last 12 bills,
+ * rounded up to whole dollars; differences are settled once a year. Not with a past-due
+ * balance, unless it is on a payment arrangement.
+ */
+export const BUDGET_RULES = Object.freeze({
+  averageOfBills: 12,
+  terms: "Budget billing evens out payments using the average of the last 12 bills; differences are settled once a year.",
+});
+
+/**
+ * Time-of-Day recommendation policy (fictional). The rate needs a smart meter. The site
+ * recommends it only when the customer's own usage, with the shifting tips, saves at least
+ * this much a year: below that, the rate is offered but not recommended.
+ */
+export const TIME_OF_DAY_RULES = Object.freeze({
+  minYearlySavingCents: 2400,
 });
 
 /**
@@ -49,6 +70,9 @@ export const MOVE_RULES = Object.freeze({
   depositMonths: 2,               // deposit = this many months of the average bill
   remoteTime: "12:01 am",
   fieldWindow: "8 am and 5 pm",
+  // A scheduled move is changed or cancelled only by customer care, not online, so no
+  // move dates are offered once one is scheduled.
+  changeNote: "A scheduled move cannot be changed or cancelled online. Customer care can change it.",
 });
 
 export const ARRANGEMENT_RULES = Object.freeze({
@@ -207,8 +231,23 @@ export function arrangementOffer(state) {
 
 /** Budget billing: the average of the last 12 bills, rounded up to whole dollars. */
 export function budgetAmountCents(bills) {
-  const last12 = bills.slice(-12);
+  const last12 = bills.slice(-BUDGET_RULES.averageOfBills);
   return Math.ceil(last12.reduce((s, b) => s + b.totalCents, 0) / last12.length / 100) * 100;
+}
+
+/**
+ * Whether budget billing can start now, with its monthly amount. The account summary and the
+ * bill history carry it, and the program check uses it, so there is one rule.
+ */
+export function budgetBillingOffer(state) {
+  const monthlyAmountCents = budgetAmountCents(state.bills);
+  if (state.programs.BUDGET_BILLING) {
+    return { eligible: false, code: "3201", reason: "Already on budget billing.", monthlyAmountCents };
+  }
+  if (state.billing.pastDueCents > 0) {
+    return { eligible: false, code: "3202", reason: "Budget billing needs the past-due balance paid or on a payment arrangement first.", monthlyAmountCents };
+  }
+  return { eligible: true, terms: BUDGET_RULES.terms, monthlyAmountCents };
 }
 
 /**
@@ -219,6 +258,9 @@ export function extensionOffer(state, now = new Date()) {
   const none = (reason, code) => ({ eligible: false, code, reason });
   const latest = state.bills[state.bills.length - 1];
   if (state.extension) return none(`The due date was already extended to ${state.extension.newDueDate}. One extension is allowed in 12 months.`, "3602");
+  if (state.arrangement?.status === "ACTIVE") {
+    return none("The account has an active payment arrangement, which covers the past-due balance. The current bill is still due on its due date, and an extension cannot be added to an arrangement.", "3604");
+  }
   if (state.billing.pastDueCents > 0) {
     return none("Extensions are for a bill that is not yet past due. A payment arrangement spreads a past-due balance over a few months instead.", "3601");
   }
@@ -226,12 +268,15 @@ export function extensionOffer(state, now = new Date()) {
   const due = Date.parse(`${latest.dueDate}T00:00:00Z`);
   const today = utilityMidnight(now);
   if (due < today) return none("The current bill's due date has passed. Pay it now, or ask for a payment arrangement.", "3601");
+  const latestDate = new Date(due + EXTENSION_RULES.maxDays * DAY_MS).toISOString().slice(0, 10);
+  const choices = EXTENSION_RULES.choiceDays.map((n) => new Date(due + n * DAY_MS).toISOString().slice(0, 10)).filter((d) => d < latestDate);
   return {
     eligible: true,
     currentDueDate: latest.dueDate,
     amountDueCents: latest.amountDueCents,
-    latestDate: new Date(due + EXTENSION_RULES.maxDays * DAY_MS).toISOString().slice(0, 10),
+    latestDate,
     maxDays: EXTENSION_RULES.maxDays,
+    dateChoices: [...new Set([...choices, latestDate])],
   };
 }
 
@@ -280,6 +325,18 @@ export function postExtension(accountNumber, input, ledger = [], now = new Date(
   return ok("CIS", "PostDueDateExtension", { duplicate: false, entry, confirmation: entry.id, ...check.quote });
 }
 
+/** Whether the Time-of-Day rate can start, and whether this customer's usage makes it worth it. */
+export function timeOfDayOffer(analysis) {
+  const yearlySavingCents = analysis.year.rs1Cents - analysis.year.todShiftedCents;
+  const canSwitch = analysis.smartMeter && !analysis.onTimeOfDay;
+  return {
+    canSwitch,
+    recommended: canSwitch && yearlySavingCents >= TIME_OF_DAY_RULES.minYearlySavingCents,
+    yearlySavingCents,
+    minYearlySavingCents: TIME_OF_DAY_RULES.minYearlySavingCents,
+  };
+}
+
 /**
  * GetSavingsAnalysis (MDMS usage insights): the Time-of-Day rate compared with the
  * current rate over the last 12 bills, and the latest bill by appliance.
@@ -290,7 +347,7 @@ export function getSavingsAnalysis(accountNumber, now = new Date(), ledger = [])
   const state = accountState(customer, ledger, now);
   const analysis = savingsAnalysis(accountNumber, state.bills, { meterType: customer.account.meter.type, onTimeOfDay: state.programs.TIME_OF_DAY });
   if (!analysis) return fail("MDMS", "GetSavingsAnalysis", "2002", "No usage profile for this account.");
-  return ok("MDMS", "GetSavingsAnalysis", analysis);
+  return ok("MDMS", "GetSavingsAnalysis", { ...analysis, timeOfDayOffer: timeOfDayOffer(analysis) });
 }
 
 /**
@@ -303,6 +360,7 @@ export function getAccountSummary(accountNumber, now = new Date(), ledger = []) 
   }
   const { account } = customer;
   const state = accountState(customer, ledger, now);
+  const order = serviceOrder(customer, state, ledger, now);
   return ok("CIS", "GetAccountSummary", {
     customer: {
       customerId: customer.customerId,
@@ -327,8 +385,10 @@ export function getAccountSummary(accountNumber, now = new Date(), ledger = []) 
       arrangementOffer: arrangementOffer(state),
       extension: state.extension,
       extensionOffer: extensionOffer(state, now),
-      serviceOrder: serviceOrder(customer, state, ledger, now),
-      moveWindow: { earliest: isoDate(MOVE_RULES.minDaysAhead, now), latest: isoDate(MOVE_RULES.maxDaysAhead, now) },
+      budgetBillingOffer: budgetBillingOffer(state),
+      serviceOrder: order,
+      // Dates for a new move: none while one is scheduled.
+      moveWindow: order ? null : { earliest: isoDate(MOVE_RULES.minDaysAhead, now), latest: isoDate(MOVE_RULES.maxDaysAhead, now) },
       programs: state.programs,
       bankOnFile: { ...account.bankOnFile },
     },
@@ -357,6 +417,7 @@ export function getBillHistory(accountNumber, now = new Date(), ledger = []) {
     programs: state.programs,
     pastDueCents: state.billing.pastDueCents,
     arrangement: state.arrangement,
+    budgetBillingOffer: budgetBillingOffer(state),
     bills: state.bills,
   });
 }
@@ -427,10 +488,9 @@ function checkProgram(customer, input, ledger, now) {
   }
   const terms = {};
   if (program === "BUDGET_BILLING" && enroll) {
-    if (state.billing.pastDueCents > 0) {
-      return { refusal: ["3202", "Budget billing needs the past-due balance paid or on a payment arrangement first."] };
-    }
-    terms.monthlyAmountCents = budgetAmountCents(state.bills);
+    const offer = budgetBillingOffer(state);
+    if (!offer.eligible) return { refusal: [offer.code, offer.reason] };
+    terms.monthlyAmountCents = offer.monthlyAmountCents;
     terms.settleUp = "The difference between the budget amount and actual bills is settled once a year.";
     terms.startsWith = "the next bill";
   }
@@ -644,7 +704,7 @@ function moveDetails(customer, state, type, moveDate, premise) {
 function checkMove(customer, input, ledger, now) {
   const state = accountState(customer, ledger, now);
   if (ledger.some((e) => e.t === "SVC")) {
-    return { refusal: ["3404", "There is already a move scheduled on this account. Contact us to change it."] };
+    return { refusal: ["3404", `There is already a move scheduled on this account. ${MOVE_RULES.changeNote}`] };
   }
   const type = String(input?.type ?? "").toUpperCase();
   if (!MOVE_RULES.types.includes(type)) {
@@ -671,7 +731,8 @@ function checkMove(customer, input, ledger, now) {
       return { refusal: ["3402", `Service at ${premise.line1}, ${premise.city} is active under another customer. A move-in there needs their stop date first; contact us.`] };
     }
   }
-  return { details: moveDetails(customer, state, type, date, premise), premise };
+  // Whether this is the first date a move can be scheduled, so the customer is told so.
+  return { details: { ...moveDetails(customer, state, type, date, premise), earliestAvailable: day === earliest }, premise };
 }
 
 /** QuoteServiceOrder: what a move would involve, with no side effects. */
@@ -703,5 +764,5 @@ function serviceOrder(customer, state, ledger) {
   const e = ledger.find((x) => x.t === "SVC");
   if (!e) return null;
   const premise = e.p ? findPremise(e.p) : null;
-  return { id: e.id, status: "SCHEDULED", createdDate: e.d, ...moveDetails(customer, state, e.o, e.m, premise) };
+  return { id: e.id, status: "SCHEDULED", createdDate: e.d, changeableOnline: false, changeNote: MOVE_RULES.changeNote, ...moveDetails(customer, state, e.o, e.m, premise) };
 }

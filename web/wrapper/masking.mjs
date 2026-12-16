@@ -4,7 +4,6 @@
 // codes; names shortened to first name + last initial. Everything the page shows and
 // the agent reads goes through here.
 
-import { budgetBillingEligibility } from "./programs.mjs";
 
 /** "4421002177" → "••2177" */
 export function maskTail(value, keep = 4) {
@@ -52,10 +51,10 @@ export function toAccountSummary(body) {
     paymentArrangement: arrangementView(account.arrangement),
     arrangementOptions: arrangementOfferView(account.arrangementOffer),
     dueDateExtension: extensionView(account.extension, account.extensionOffer),
-    scheduledMove: account.serviceOrder ? { confirmation: account.serviceOrder.id, ...moveView(account.serviceOrder) } : null,
+    scheduledMove: account.serviceOrder ? { confirmation: account.serviceOrder.id, ...moveView(account.serviceOrder), changes: account.serviceOrder.changeNote } : null,
     moveDates: account.moveWindow ?? null,
     programs,
-    budgetBilling: (({ eligible, note }) => ({ eligible, note }))(budgetBillingEligibility(programs.budgetBilling, b.pastDueCents)),
+    budgetBilling: budgetBillingView(account.budgetBillingOffer),
     paymentMethod: `Bank account ${maskTail(account.bankOnFile.accountNumber)}`,
   };
 }
@@ -93,7 +92,19 @@ export function extensionView(extension, offer) {
     latestNewDueDate: offer.latestDate,
     amountDue: money(offer.amountDueCents),
     note: `The current bill's due date can move up to ${offer.maxDays} days later, once in 12 months, with no late fee.`,
+    dateChoices: (offer.dateChoices ?? [offer.latestDate]).map((date) => ({ date, label: dateChoiceLabel(date) })),
   };
+}
+
+/** "2027-01-05" → "Tue, Jan 5, 2027": the label for a date CIS offers. */
+export function dateChoiceLabel(date) {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+/** CIS's budget billing offer in customer words (CIS decides eligibility). */
+export function budgetBillingView(offer) {
+  if (!offer) return { eligible: false, note: "Budget billing is not available right now." };
+  return { eligible: offer.eligible, note: offer.eligible ? offer.terms : offer.reason };
 }
 
 /** What a new arrangement would look like now, or why one is not available. */
@@ -154,6 +165,7 @@ export function moveView(d) {
   return {
     type: d.type === "TRANSFER" ? "Transfer" : "Stop",
     moveDate: d.moveDate,
+    ...(d.earliestAvailable ? { dateNote: "This is the earliest date a move can be scheduled." } : {}),
     stop: visitView(d.from),
     start: d.to ? visitView(d.to) : null,
     finalBill: {

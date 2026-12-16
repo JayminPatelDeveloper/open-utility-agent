@@ -34,7 +34,9 @@ export function savingsView(a) {
   const shiftable = latest.appliances
     .filter((x) => x.canShift && x.rs1Cents - x.todShiftedCents > 50)
     .sort((x, y) => (y.rs1Cents - y.todShiftedCents) - (x.rs1Cents - x.todShiftedCents));
-  const worthIt = savingYear >= 2400; // at least about $2 a month
+  // CIS/MDMS decide whether the rate can start and whether it is worth recommending.
+  const offer = a.timeOfDayOffer;
+  const worthIt = offer.recommended;
   let verdict;
   if (a.onTimeOfDay) {
     verdict = "You have already chosen the Time-of-Day rate; it starts with your next bill. The tips below keep the savings.";
@@ -55,8 +57,8 @@ export function savingsView(a) {
     },
     smartMeter: a.smartMeter,
     alreadyOnTimeOfDay: a.onTimeOfDay,
-    canSwitch: a.smartMeter && !a.onTimeOfDay,
-    recommendSwitch: a.smartMeter && !a.onTimeOfDay && worthIt,
+    canSwitch: offer.canSwitch,
+    recommendSwitch: offer.recommended,
     verdict,
     year: {
       onCurrentRate: money(year.rs1Cents),
@@ -72,16 +74,20 @@ export function savingsView(a) {
       onTimeOfDayWithTips: money(latest.todShiftedCents),
     },
     // What each appliance cost on the latest bill, and on Time-of-Day with the tip.
-    appliances: latest.appliances.map((x) => ({
-      name: x.label,
-      kwh: x.kwh,
-      costNow: money(x.rs1Cents),
-      onTimeOfDayAsUsedNow: money(x.todNowCents),
-      onTimeOfDayWithTip: x.canShift ? money(x.todShiftedCents) : null,
-      monthlySavingWithTip: x.canShift ? money(Math.max(0, x.rs1Cents - x.todShiftedCents)) : null,
-      usedOnPeakNow: `${Math.round(x.onPeakShare * 100)}%`,
-      tip: x.tip,
-    })),
+    // A tip is shown only where following it costs less than now; otherwise it is no tip.
+    appliances: latest.appliances.map((x) => {
+      const helps = x.canShift && x.todShiftedCents < x.rs1Cents;
+      return {
+        name: x.label,
+        kwh: x.kwh,
+        costNow: money(x.rs1Cents),
+        onTimeOfDayAsUsedNow: money(x.todNowCents),
+        onTimeOfDayWithTip: helps ? money(x.todShiftedCents) : null,
+        monthlySavingWithTip: helps ? money(x.rs1Cents - x.todShiftedCents) : null,
+        usedOnPeakNow: `${Math.round(x.onPeakShare * 100)}%`,
+        tip: helps ? x.tip : null,
+      };
+    }),
     // The few changes that matter most, in plain words, biggest first.
     topTips: shiftable.slice(0, 3).map((x) => `${x.label}: about ${money(x.rs1Cents)} last month. ${x.tip} On Time-of-Day that would cost about ${money(x.todShiftedCents)}, saving about ${money(x.rs1Cents - x.todShiftedCents)} a month.`),
   };

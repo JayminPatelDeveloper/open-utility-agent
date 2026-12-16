@@ -92,14 +92,165 @@ test("the front agent reads state through the runtime, within the call budget", 
   assert.ok(model.toolNames(0).includes("website_open_sign_in"));
   assert.equal(model.toolResults(1)[0].status, "succeeded");
   assert.match(result.text, /not signed in/);
-  const sent = model.calls[0];
+  checkCallSize(t, ctx.frontMan, model.calls[0]);
+});
+
+/** Fail when one model call sends more than CALL_BUDGET characters of prompt and tools. */
+function checkCallSize(t, agent, sent) {
   const size = sent.messages[0].content.length + JSON.stringify(sent.tools).length;
-  t.diagnostic(`Each model call sends ${size} characters of prompt and tool definitions.`);
+  t.diagnostic(`${agent}: each model call sends ${size} characters of prompt and tool definitions.`);
   if (process.env.BUDGET_DETAIL) {
     t.diagnostic(`prompt ${sent.messages[0].content.length}`);
     for (const tool of sent.tools) t.diagnostic(`${JSON.stringify(tool).length} ${tool.function?.name ?? tool.name}`);
   }
-  assert.ok(size <= CALL_BUDGET, `Each model call sends ${size} characters, more than ${CALL_BUDGET}.`);
+  assert.ok(size <= CALL_BUDGET, `${agent}: each model call sends ${size} characters, more than ${CALL_BUDGET}.`);
+}
+
+const SPECIALISTS = ["swvp_billing", "swvp_service_orders", "swvp_outages"];
+
+test("each specialist's model call is within the call budget and names the site for the free model", async (t) => {
+  const loaded = await load();
+  const reg = await registry();
+  const marker = /Southwest Valley Power/;
+  for (const name of SPECIALISTS) {
+    const model = new ScriptedModel([{ text: "Nothing to do." }]);
+    const ctx = context(loaded, reg, model);
+    await runAgent(ctx, name, "Say what is missing.", null, []);
+    const sent = model.calls[0];
+    // The site's free model serves only prompts that name the site (web/wrapper/llm.mjs).
+    assert.match(sent.messages[0].content, marker, `${name} names the site`);
+    assert.doesNotMatch(sent.messages[0].content, /PRESENTATION:/, `${name} gets no widget rules: only the front desk's presentation is shown`);
+    assert.match(sent.messages[0].content, /cannot see the chat/, `${name} knows it works from its request alone`);
+    checkCallSize(t, name, sent);
+  }
+});
+
+test("permissions: the front desk changes nothing on the account; each irreversible action belongs to one specialist", async () => {
+  const loaded = await load();
+  const reg = await registry();
+  const irreversible = reg.catalog({ base: BASE, network: NETWORK }).filter((e) => e.effect === "irreversible").map((e) => `website_${e.name}`);
+  const agents = loaded.config.tools.filter((tool) => tool.instructions);
+  const desk = agents.find((a) => a.name === "swvp_service_desk");
+  assert.deepEqual(desk.tools.filter((tool) => irreversible.includes(tool)), [], "the front desk lists no irreversible action");
+  for (const name of SPECIALISTS) assert.ok(desk.tools.includes(name), `the front desk can hand over to ${name}`);
+  for (const action of irreversible) {
+    const owners = agents.filter((a) => a.tools.includes(action)).map((a) => a.name);
+    assert.equal(owners.length, 1, `${action} has exactly one owner, not ${owners.join(", ")}`);
+    assert.ok(SPECIALISTS.includes(owners[0]), `${action} belongs to a specialist`);
+  }
+  for (const name of SPECIALISTS) {
+    const spec = agents.find((a) => a.name === name);
+    assert.deepEqual(spec.function.parameters.required, ["request"], `${name} takes plain text`);
+    assert.ok(!spec.tools.some((tool) => /^https:/.test(tool)), `${name} calls no partner site`);
+    assert.equal(spec.allow, undefined, `${name} sends nothing private anywhere`);
+    assert.match(spec.instructions, /\{specialist_rules\}/);
+  }
+  // Partner calls stay on the front desk, so a partner's answer takes no extra hop.
+  assert.ok(desk.tools.some((tool) => /city_of_sunvale_utilities$/.test(tool)));
+  assert.ok(desk.tools.some((tool) => /desert_peak_gas$/.test(tool)));
+});
+
+test("the timing line counts model calls and names the agents a message used", async () => {
+  const loaded = await load();
+  const reg = await registry();
+  const model = new ScriptedModel([
+    { tool: "swvp_billing", arguments: { request: "Turn on paperless billing." } },
+    { text: "Paperless needs a signed-in visitor." },
+    { text: "Please sign in first." },
+  ]);
+  const trace = new TraceBus();
+  const lines = [];
+  const show = AssistantMount.showTiming;
+  AssistantMount.showTiming = (text) => lines.push(text);
+  try {
+    AssistantMount.watchTiming(trace);
+    // The runtime's LLM client opens a model_call span for each call; the scripted model does not.
+    const llm = { chat: async (request) => {
+      const span = trace.start("model_call", { parent: request.parentSpan });
+      try { return await model.chat(request); } finally { trace.end(span); }
+    } };
+    const ctx = { ...context(loaded, reg, model), trace, llm };
+    const run = trace.start("run", { input: "Turn on paperless billing." });
+    await runAgent(ctx, ctx.frontMan, "Turn on paperless billing.", run, []);
+    trace.end(run);
+  } finally {
+    AssistantMount.showTiming = show;
+  }
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^Answered in \d+\.\d s · 3 model calls \(\d+\.\d s\) · front desk → billing$/);
+  assert.equal(AssistantMount.timingText({ startedAt: 0, calls: 1, modelMs: 1500, agents: [] }, 2000, "error"), "Stopped after 2.0 s · 1 model call (1.5 s)");
+});
+
+test("a copied CRUSE record line is recognised so the page can hide it", () => {
+  assert.ok(AssistantMount.RECORD_LINE.test("CRUSE presentation turn: s1605"));
+  assert.ok(AssistantMount.RECORD_LINE.test("  CRUSE presentation turn: s370 "));
+  assert.ok(!AssistantMount.RECORD_LINE.test("Your CRUSE presentation turn: s1 was fine, and more text"));
+  const lines = new RegExp(AssistantMount.RECORD_LINE.source, "gm");
+  assert.equal("Tips below.\nCRUSE presentation turn: s9\nWant to switch?".replace(lines, ""), "Tips below.\n\nWant to switch?");
+});
+
+/** Confirm a website action the way the browser does: the site's review first, then yes. */
+function confirmLikeTheBrowser(shownList) {
+  return async (items) => {
+    const shown = await AssistantMount.dialogContent({ ...items[0], origin: BASE });
+    shownList.push(shown);
+    if (shown.refusal) throw new Error(shown.refusal);
+    return true;
+  };
+}
+
+test("a payment through the billing specialist: one hand-over, the browser confirms, the front desk gives the confirmation", async () => {
+  App.page.signOut();
+  assert.equal((await App.page.signIn("james.carter", "demo-james")).ok, true);
+  const pastDue = App.page.customer.pastDueCents / 100;
+  const loaded = await load();
+  const reg = await registry();
+  const model = new ScriptedModel([
+    { tool: "swvp_billing", arguments: { request: "Pay the past-due balance." } },
+    { tool: "website_get_portal_state", arguments: {} },
+    { tool: "website_pay_bill", arguments: { amount: pastDue } },
+    { text: "Paid. Confirmation PMT-000000." },
+    { text: "Your past-due balance is paid." },
+  ]);
+  const shown = [];
+  const ctx = { ...context(loaded, reg, model), confirmWebsiteActions: confirmLikeTheBrowser(shown) };
+  await runAgent(ctx, ctx.frontMan, "Pay my past-due balance.", null, []);
+  assert.ok(!model.toolNames(0).includes("website_pay_bill"), "the front desk cannot pay");
+  assert.ok(model.toolNames(1).includes("website_pay_bill"), "the billing specialist can");
+  assert.equal(model.calls[1].messages.length, 2, "the specialist sees only its own request, not the chat");
+  assert.match(model.calls[1].messages[1].content, /Pay the past-due balance/);
+  assert.equal(shown[0].title, "Make this payment?", "the browser still asks the visitor");
+  const receipt = model.toolResults(3).at(-1);
+  assert.equal(receipt.status, "succeeded");
+  assert.match(receipt.result.receipt.confirmation, /^PMT-\d{6}$/);
+  assert.equal(App.page.customer.pastDueCents, 0);
+});
+
+test("an outage through the outage specialist, then the breaker follow-up in a later message", async () => {
+  App.page.signOut();
+  assert.equal((await App.page.signIn("maria.lopez", "demo-maria")).ok, true);
+  const loaded = await load();
+  const reg = await registry();
+  const model = new ScriptedModel([
+    { tool: "swvp_outages", arguments: { request: "Power out at the visitor's home." } },
+    { tool: "website_report_outage", arguments: {} },
+    { text: "The meter has power. Check the main breaker." },
+    { text: "Your meter has power. Please check your main breaker." },
+    { tool: "swvp_outages", arguments: { request: "Power still out at home, breaker checked." } },
+    { tool: "website_report_outage", arguments: { breakerChecked: true } },
+    { text: "A crew will check the connection." },
+    { text: "A crew will check the connection at your meter." },
+  ]);
+  const shown = [];
+  const ctx = { ...context(loaded, reg, model), confirmWebsiteActions: confirmLikeTheBrowser(shown) };
+  await runAgent(ctx, ctx.frontMan, "My power is out.", null, []);
+  const first = model.toolResults(2)[0];
+  assert.equal(first.result.report.outcome, "meter_has_power");
+  assert.match(first.result.nextForAssistant, /breakerChecked true/, "the next step reaches the specialist");
+  await runAgent(ctx, ctx.frontMan, "I checked the breaker and it is still out.", null, []);
+  const second = model.toolResults(6)[0];
+  assert.equal(second.result.report.outcome, "customer_side");
+  assert.match(shown[1].details.Breaker, /Checked/);
 });
 
 test("open_sign_in opens the page's form and never signs in", async () => {
@@ -360,6 +511,7 @@ test("find_service_address and request_move: lookup, dialog with both addresses,
   const { receipt } = await runConfirmed(reg, "request_move", { type: "transfer", moveDate, newAddressId: "P-2210" }, true);
   assert.equal(receipt.status, "succeeded");
   assert.match(receipt.result.receipt.confirmation, /^SO-\d{6}$/);
+  assert.match(receipt.result.receipt.dateNote, /earliest date/, "the earliest date is said to be the earliest");
   assert.equal(App.page.customer.scheduledMove.start.address, "2210 Willow Bend Ct, Sunvale");
   // The new home and date also go into private context (sly_data), outside the result.
   assert.deepEqual(receipt.slyData, { new_home_address: "2210 Willow Bend Ct, Sunvale", move_date: moveDate });
@@ -373,7 +525,11 @@ test("find_service_address and request_move: lookup, dialog with both addresses,
 
 test("request_move: occupied, out-of-area and second moves are refused without a dialog", async () => {
   const reg = await registry();
-  const again = await runConfirmed(reg, "request_move", { type: "stop", moveDate: App.page.customer.moveDates.earliest }, true);
+  // With a move scheduled, no move dates are offered, and a second move is refused.
+  assert.equal(App.page.customer.moveDates, null);
+  assert.match(App.page.customer.scheduledMove.changes, /customer care/i);
+  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const again = await runConfirmed(reg, "request_move", { type: "stop", moveDate: tomorrow }, true);
   assert.match(again.shown.refusal, /already a move scheduled/);
   App.page.signOut();
   assert.equal((await App.page.signIn("maria.lopez", "demo-maria")).ok, true);
@@ -442,19 +598,25 @@ test("private context: a scheduled move's new home goes to partners as sly_data,
   assert.equal(desk.allow.from_downstream, undefined, "nothing private comes back from partners");
   assert.match(JSON.stringify(desk.instructions), /Never add a date, address, name or account/);
 
-  // Through the runtime: schedule Priya's move, then check what the model was sent.
+  // Through the runtime: the front desk hands the move to the service orders specialist,
+  // whose action writes the private fields. They come back to the front desk, which sends
+  // them to partners, and no model ever reads them.
   App.page.signOut();
   assert.equal((await App.page.signIn("priya.shah", "demo-priya")).ok, true);
   const moveDate = (await App.page.getState()).customer.moveDates.earliest;
-  assert.equal((await App.page.quoteMove("transfer", moveDate, "P-2210")).ok, true);
   const reg = await registry();
   const model = new ScriptedModel([
+    { tool: "swvp_service_orders", arguments: { request: `Transfer service to 2210 Willow Bend Ct on ${moveDate}.` } },
+    { tool: "website_find_service_address", arguments: { query: "2210 Willow Bend" } },
     { tool: "website_request_move", arguments: { type: "transfer", moveDate, newAddressId: "P-2210" } },
+    { text: "Scheduled: service order SO-000000." },
     { text: "Your move is scheduled." },
   ]);
-  const ctx = { ...context(loaded, reg, model), slyData: {} };
+  const shown = [];
+  const ctx = { ...context(loaded, reg, model), slyData: {}, confirmWebsiteActions: confirmLikeTheBrowser(shown) };
   await runAgent(ctx, ctx.frontMan, "Move my service to 2210 Willow Bend Ct.", null, []);
-  assert.deepEqual(ctx.slyData, { new_home_address: "2210 Willow Bend Ct, Sunvale", move_date: moveDate });
+  assert.equal(shown[0].title, "Schedule this move?");
+  assert.deepEqual(ctx.slyData, { new_home_address: "2210 Willow Bend Ct, Sunvale", move_date: moveDate }, "the front desk holds the new home for partners");
   const seen = JSON.stringify(model.calls.map((call) => call.messages));
   assert.ok(seen.includes("SO-"), "the model gets the service order number");
   assert.ok(!seen.includes("sly_data") && !seen.includes("new_home_address"), "the model never gets the private field");

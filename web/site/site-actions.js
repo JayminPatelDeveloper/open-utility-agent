@@ -79,7 +79,7 @@ class SiteActions {
   static billDetailsAction() {
     return {
       name: "get_bill_details",
-      description: "Read the signed-in visitor's latest and previous bill, 13 bills of usage and why the bill changed (drivers, last year, budget billing estimate, tips). Call it in each turn with a bill or usage question.",
+      description: "Read the signed-in visitor's latest and previous bill, 13 bills of usage and why the bill changed (drivers, last year, budget billing estimate). Call it in each turn with a bill or usage question.",
       effect: "read",
       inputSchema: {
         type: "object",

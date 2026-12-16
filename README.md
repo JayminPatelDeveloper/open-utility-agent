@@ -71,6 +71,57 @@ Browser ──► SWVP Web (static) ──/api/*──► API wrapper ──HTTP
 
 The browser never calls TIBCO. For a real utility, only `TIBCO_BASE_URL` and `TIBCO_SERVICE_KEY` change.
 
+### Where the business rules live
+
+Every business rule is in the systems of record (here, the mock TIBCO services), never in
+the API wrapper or the assistant:
+
+| Layer | Holds | Example |
+|---|---|---|
+| Mock TIBCO (`tibco-mock/services/cis.mjs`) | The rules: each change is checked and refused with a code | `EXTENSION_RULES` (10 days, once in 12 months, none when past due or on an arrangement), `ARRANGEMENT_RULES`, `MOVE_RULES`, `BUDGET_RULES`, `TIME_OF_DAY_RULES` (when the rate is worth recommending) |
+| API wrapper (`web/wrapper/`) | Session, masking, review then confirm, customer wording | `••7310`; "Tue, Jan 5, 2027" |
+| Page actions (`web/site/site-actions.js`) | Input shape and the browser's confirmation | a date must be YYYY-MM-DD |
+| Agent instructions | How to hold the conversation: what to read, what to ask, when to offer | "offer the dates in dueDateExtension.dateChoices" |
+
+The assistant only reads the decisions the systems made (`eligible`, `available`,
+`recommendSwitch`, `dateChoices`). A wrong or careless model can make a bad offer, but the
+systems still refuse a bad change. The partner sites are static demo sites, so their rules
+run in the browser (`city/site/js/city-data.js`, `gas/site/js/gas-data.js`).
+
+### The assistant: a front desk and three specialists
+
+```
+Visitor ──► swvp_service_desk (front desk)
+              reads: account, bill, savings advice, address lookup, outage status
+              page: navigation, sign-in form        partners: City, Desert Peak Gas
+              ├─► swvp_billing          pay, programs (incl. Time-of-Day), arrangement, due date extension
+              ├─► swvp_service_orders   move: transfer or stop
+              └─► swvp_outages          outage report, after the smart meter check
+```
+
+The network is split by **permission**, not by department, as the starter kit's
+`network_design.md` advises:
+
+- **The agent that talks to the visitor cannot change the account.** Every action that cannot be
+  undone belongs to exactly one specialist (`tests/agent.test.mjs` checks this), and the browser
+  still asks the visitor to confirm it. In production, each specialist maps to one back-office
+  scope: CIS billing, CIS service orders with GIS, and the outage management system.
+- **Specialists cannot see the chat.** The front desk asks the visitor for anything missing,
+  then sends every detail in one request. A specialist that lacks a detail changes nothing and
+  says what is missing.
+- **Reads and partner calls stay on the front desk,** because each hand-off costs model calls.
+  Questions that only read take the same time as with one agent; changes take one or two
+  more model calls.
+- **Private data still flows.** The move's new home and date, written by the service orders
+  specialist's action, come back to the front desk, which sends them to partners as sly_data.
+- **Room to grow.** Each model call is smaller (front desk about 13,300 characters of prompt
+  and tools, specialists about 6,300–7,300, against the template test's 16,000 guideline), so
+  new features go to the specialist that owns them: start service for a new customer to
+  service orders, photo hazard reports to outages, refunds or payment methods to billing. A
+  new specialist is added only when it passes one of the starter kit's tests (separate
+  permissions, workflow, knowledge or system), such as a knowledge agent for the tariff
+  book or a hand-off to a person with a case summary.
+
 ### Partner sites: City of Sunvale Utilities (`city/`, site #3) and Desert Peak Gas (`gas/`, site #4)
 
 ```
@@ -126,6 +177,8 @@ sites; the dev server swaps in the local addresses as it serves them.
 Stop with **Ctrl+C**.
 
 ### Try it
+
+The full step-by-step test of the assistant, with the expected answers, is in [TESTING.md](TESTING.md).
 - **Sign in** (top right) → **Demo: use a demo customer** → pick one → **Sign in**.
   The demo customers are fictional:
 
@@ -361,7 +414,7 @@ open-utility-agent/
 │  │  ├─ js/                 app.js (page object), ui.js, api-client.js, impact-model.js, status.js
 │  │  ├─ site-actions.js     website_* actions for the agent (thin wrappers over App.page)
 │  │  ├─ site.js             mounts the assistant, greeting, confirmation dialogs
-│  │  ├─ southwest_valley_power.hocon   agent network source
+│  │  ├─ southwest_valley_power.hocon   agent network source (front desk + 3 specialists)
 │  │  ├─ agent-manifest.json, links.json
 │  │  ├─ southwest_valley_power.network.json, agent-mcp.json, .well-known/, bridge/  (generated)
 │  │  └─ runtime/            Cognizant agentic-web runtime (copied unchanged from

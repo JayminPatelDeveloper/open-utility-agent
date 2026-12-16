@@ -8,7 +8,7 @@ import { callTibco } from "./tibco-client.mjs";
 import { money } from "./masking.mjs";
 import { requireSession } from "./session.mjs";
 import { tibcoFailure } from "./http.mjs";
-import { budgetBillingEligibility } from "./programs.mjs";
+import { budgetBillingView } from "./masking.mjs";
 import { withLedger } from "./ledger.mjs";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -52,10 +52,10 @@ function variableRate(bill) {
  * @param {object[]} bills CIS bills, oldest first (13).
  * @param {object} tariff CIS tariff summary.
  * @param {object} programs CIS program flags.
- * @param {number} pastDueCents Past-due balance (budget billing needs none).
+ * @param {object} budgetOffer CIS budgetBillingOffer (CIS decides eligibility and amount).
  * @returns {object}
  */
-export function explainBills(bills, tariff, programs, pastDueCents = 0) {
+export function explainBills(bills, tariff, programs, budgetOffer) {
   const cur = bills[bills.length - 1];
   const prev = bills[bills.length - 2];
   const lastYear = bills[0];
@@ -132,15 +132,13 @@ export function explainBills(bills, tariff, programs, pastDueCents = 0) {
 
   drivers.sort((a, b) => Math.abs(b.estimatedImpactCents ?? 0) - Math.abs(a.estimatedImpactCents ?? 0));
 
-  // Budget billing: 12-month average, rounded up to whole dollars.
-  const last12 = bills.slice(-12);
-  const avgCents = Math.ceil(last12.reduce((s, b) => s + b.totalCents, 0) / last12.length / 100) * 100;
-  const rule = budgetBillingEligibility(Boolean(programs?.BUDGET_BILLING), pastDueCents);
+  // Budget billing: CIS decides whether it can start and its monthly amount.
+  const rule = budgetBillingView(budgetOffer);
   const budget = {
     enrolled: Boolean(programs?.BUDGET_BILLING),
     eligible: rule.eligible,
-    estimatedMonthlyAmount: money(avgCents),
-    estimatedMonthlyCents: avgCents,
+    estimatedMonthlyAmount: money(budgetOffer?.monthlyAmountCents ?? 0),
+    estimatedMonthlyCents: budgetOffer?.monthlyAmountCents ?? 0,
     note: rule.note,
   };
 
@@ -159,9 +157,9 @@ export function explainBills(bills, tariff, programs, pastDueCents = 0) {
     },
     drivers,
     budgetBilling: budget,
-    tips: heating
-      ? ["Set the thermostat a few degrees lower at night and when away.", "Close blinds after dark and seal drafts around doors and windows."]
-      : ["Raise the thermostat a few degrees when away.", "Run large appliances outside 4–9 pm."],
+    // Saving tips come from the customer's own usage (the savings advice), with amounts,
+    // not from a generic list here.
+    tips: ["Your own saving tips, with what each one saves, are in the savings advice on the Save money page."],
     tariff: { code: tariff.code, name: tariff.name },
   };
 }
@@ -195,7 +193,6 @@ export async function getMyBills(env, token, options = {}) {
 
   const { bills, tariff, programs } = result.body;
   const latest = bills[bills.length - 1];
-  const pastDueCents = result.body.pastDueCents ?? 0;
   return {
     status: 200,
     body: {
@@ -211,7 +208,7 @@ export async function getMyBills(env, token, options = {}) {
       },
       previous: billView(bills[bills.length - 2]),
       history: bills.map(billView),
-      explanation: explainBills(bills, tariff, programs, pastDueCents),
+      explanation: explainBills(bills, tariff, programs, result.body.budgetBillingOffer),
     },
   };
 }

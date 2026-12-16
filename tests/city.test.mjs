@@ -159,7 +159,9 @@ test("SWVP calls the City after consent, and its proxy serves the City's assista
   const network = json("../web/site/southwest_valley_power.network.json");
   const desk = network.tools.find((tool) => tool.name === "swvp_service_desk");
   assert.ok(desk.tools.includes(url), "partner tool");
-  assert.ok(desk.tools.includes("website_request_move"), "the desk lists its website tools (toolbox agents)");
+  const orders = network.tools.find((tool) => tool.name === "swvp_service_orders");
+  assert.ok(orders.tools.includes("website_request_move"), "the service orders specialist lists the move (toolbox agents)");
+  assert.ok(desk.tools.includes("swvp_service_orders"), "the desk hands moves to it, then calls partners itself");
   assert.ok(network.tools.some((tool) => tool.toolbox === "website_request_move"), "toolbox agent in the network file");
   assert.ok(hocon.includes("{partner_rules}"));
   assert.match(hocon, /never put names, emails, phone numbers or booking codes in a request/i);
