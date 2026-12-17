@@ -49,7 +49,7 @@ export const PARTNERS = Object.freeze([
     link: "https://city-of-sunvale.netlify.app/",
     services: "Water, sewer, trash and recycling inside Sunvale",
     assistantCan: "Give the City's moving fees and rules, and move your City services when you move within Sunvale. You sign in to your City account in the City's own window.",
-    tryAsking: "I'm moving to 2210 Willow Bend Ct on January 20. Can you move my City water too?",
+    tryAsking: "I'm moving. Can you move my electricity and my City water too?",
   }),
   Object.freeze({
     name: "Desert Peak Gas",
@@ -57,7 +57,7 @@ export const PARTNERS = Object.freeze([
     link: "https://desert-peak-gas.netlify.app/",
     services: "Natural gas in Sunvale and Copper Creek",
     assistantCan: "Give the gas company's moving fees and rules, and move your gas service with a turn-on appointment at your new home. You sign in to your gas account in the gas company's own window.",
-    tryAsking: "I'm moving to 2210 Willow Bend Ct on January 20. Please move my electricity, water and gas.",
+    tryAsking: "I'm moving. Please move my electricity, water and gas.",
   }),
 ]);
 
@@ -94,6 +94,7 @@ class PortalPage {
     this.pending = null;        // the quote the visitor is reviewing
     this.lastReceipt = null;    // the latest receipt, shown on the page
     this.addressSearch = null;  // { query, matches, message } from the Move page or the agent
+    this.newHome = null;        // the new home the visitor chose on the Move page (kept from the assistant)
     this.outageSearch = null;   // the same, for the Outages page
     this.outages = null;        // the public outage list
     this.outageStatus = null;   // status for the address being checked
@@ -104,8 +105,33 @@ class PortalPage {
 
   /** Stores a fresh account summary and the session's completed tasks. */
   setCustomer(customer) {
+    if (!customer || customer.account !== this.customer?.account) this.newHome = null;
     this.customer = customer;
     this.impact.setEvents([...(customer?.activity ?? []), ...this.localActivity]);
+  }
+
+  /**
+   * The visitor chose a new home on the Move page. The assistant is told only that one is
+   * chosen, never the address, and a move it schedules goes there.
+   * @param {string|null} addressId From the page's address search.
+   * @param {{silent?: boolean}} [options] silent: do not re-render (used while rendering).
+   */
+  chooseNewHome(addressId, { silent = false } = {}) {
+    const match = this.addressSearch?.matches?.find((m) => m.addressId === addressId && m.availableForMoveIn);
+    const next = match ? { addressId: match.addressId, address: match.address, meter: match.meter } : null;
+    if (next?.addressId === this.newHome?.addressId) return;
+    this.newHome = next;
+    if (!silent) this.notify();
+  }
+
+  /** What the assistant may know about the chosen new home: that it is chosen, not where. */
+  newHomeView() {
+    if (!this.newHome) return null;
+    return {
+      chosen: true,
+      meter: this.newHome.meter,
+      note: "The visitor chose their new home on the Move page. Its address is private: call it \"your new home\", never ask for it, and leave out newAddressId to move there.",
+    };
   }
 
   /** Section ids the page offers today. */
@@ -142,7 +168,7 @@ class PortalPage {
       currentSection: this.section,
       sections: { ...SECTIONS },
       signedIn,
-      customer: signedIn ? agentCustomer(this.customer) : null,
+      customer: signedIn ? { ...agentCustomer(this.customer), newHomeOnPage: this.newHomeView() } : null,
       signIn: signedIn
         ? null
         : "The visitor is not signed in. Only the visitor can sign in, with the Sign in form at the top of this page. Never ask for a username or password in chat.",
@@ -395,6 +421,8 @@ class PortalPage {
   async quoteMove(type, moveDate, newAddressId) {
     if (!this.customer) return { ok: false, reason: "The visitor is not signed in. Moves need sign-in on the page." };
     const t = String(type ?? "").toLowerCase();
+    newAddressId = this.moveTarget(t, newAddressId);
+    if (t === "transfer" && !newAddressId) return { ok: false, reason: "No new home yet: the visitor chooses it on the Move page, or gives the address." };
     const result = await ApiClient.quote("moves", { type: t, moveDate, newAddressId: t === "transfer" ? newAddressId : undefined });
     if (!result.ok) {
       this.pending = null;
@@ -406,10 +434,20 @@ class PortalPage {
     return { ok: true, quote: publicQuote(result.quote) };
   }
 
+  /** A transfer with no address given goes to the new home chosen on the Move page. */
+  moveTarget(type, newAddressId) {
+    if (type !== "transfer") return undefined;
+    return newAddressId || this.newHome?.addressId || undefined;
+  }
+
   /** Schedules the move after a review of the same request (quoteMove). */
   async requestMove(type, moveDate, newAddressId) {
     const p = this.pending;
     const t = String(type ?? "").toLowerCase();
+    // Reviewed in the assistant's move window: the visitor's choice of home and date wins.
+    // (including whether it is a transfer or a stop).
+    if (p?.kind === "move" && p.fromWindow) return this.commitPending("moves");
+    newAddressId = this.moveTarget(t, newAddressId);
     if (!p || p.kind !== "move" || p.type !== t || p.moveDate !== moveDate || (t === "transfer" && p.newAddressId !== newAddressId)) {
       return { ok: false, reason: "Review the move first, so the visitor sees what happens at each address." };
     }
@@ -521,6 +559,7 @@ class PortalPage {
     this.bills = null;
     this.savings = null;
     this.lastReceipt = { kind, ...result.receipt };
+    if (kind === "moves") this.newHome = null;
     this.notify();
     return { ok: true, receipt: structuredClone(result.receipt), impact: result.impact ? result.impact.label : null };
   }
@@ -533,6 +572,7 @@ class PortalPage {
     this.pending = null;
     this.lastReceipt = null;
     this.addressSearch = null;
+    this.newHome = null;
     this.outageSearch = null;
     this.outageStatus = null;
     this.localActivity = [];

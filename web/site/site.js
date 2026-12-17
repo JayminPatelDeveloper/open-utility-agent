@@ -419,7 +419,13 @@ export class AssistantMount {
     // A partner's action can have the same name as one of this page's. It gets the
     // runtime's dialog, which names the partner's origin, and this page's check never runs.
     const own = items.length === 1 && items[0].origin === pageOrigin;
-    if (own && Object.hasOwn(AssistantMount.DIALOGS, items[0].action)) {
+    if (own && items[0].action === "request_move") {
+      // SWVP's own move window: the visitor chooses the new home and date here, so the
+      // assistant never sees the address (like the City's and Desert Peak Gas's windows).
+      const ready = AssistantMount.moveWindowRefusal(items[0].arguments);
+      if (ready) throw new Error(ready);
+      confirmed = await new Promise((resolve) => AssistantMount.openMoveWindow(items[0].arguments, resolve));
+    } else if (own && Object.hasOwn(AssistantMount.DIALOGS, items[0].action)) {
       const content = await AssistantMount.dialogContent(items[0]);
       if (content.refusal) {
         // A dialog would offer a button that cannot work. The runtime runs nothing
@@ -575,26 +581,7 @@ export class AssistantMount {
       if (!review.ok) {
         return { refusal: review.reason };
       }
-      const q = review.quote;
-      const details = {
-        "Request": q.type === "Transfer" ? "Move to a new address" : "Stop service",
-        "Move date": AssistantMount.readableDate(q.moveDate),
-        [`Stop at ${q.stop.address}`]: q.stop.how,
-      };
-      if (q.start) {
-        details[`Start at ${q.start.address}`] = q.start.how;
-      }
-      details["Final bill (estimate)"] = `${q.finalBill.estimate}. ${q.finalBill.delivery}.`;
-      if (q.deposit) {
-        details["Deposit"] = q.deposit.required ? `${q.deposit.amount}, added to the first bill at the new address` : "None";
-      }
-      if (q.programs.carryOver.length) {
-        details["Moves with you"] = q.programs.carryOver.join(", ");
-      }
-      if (q.programs.notes.length) {
-        details["Programs"] = q.programs.notes.join(" ");
-      }
-      return details;
+      return AssistantMount.moveDetails(review.quote);
     }
     if (action === "extend_due_date") {
       const review = await App.page.quoteExtension(args.newDueDate);
@@ -635,6 +622,274 @@ export class AssistantMount {
       return details;
     }
     return {};
+  }
+
+  /**
+   * The readable lines of a move review (a quote from the wrapper, with no side effects).
+   *
+   * :param q: The quote from App.page.quoteMove.
+   * :return: Label → text, for the confirmation dialog or the move window.
+   */
+  static moveDetails(q) {
+    const details = {
+      "Request": q.type === "Transfer" ? "Move to a new address" : "Stop service",
+      "Move date": AssistantMount.readableDate(q.moveDate) + (q.dateNote ? " (the earliest date available)" : ""),
+      [`Stop at ${q.stop.address}`]: q.stop.how,
+    };
+    if (q.start) {
+      details[`Start at ${q.start.address}`] = q.start.how;
+    }
+    details["Final bill (estimate)"] = `${q.finalBill.estimate}. ${q.finalBill.delivery}.`;
+    if (q.deposit) {
+      details["Deposit"] = q.deposit.required ? `${q.deposit.amount}, added to the first bill at the new address` : "None";
+    }
+    if (q.programs.carryOver.length) {
+      details["Moves with you"] = q.programs.carryOver.join(", ");
+    }
+    if (q.programs.notes.length) {
+      details["Programs"] = q.programs.notes.join(" ");
+    }
+    return details;
+  }
+
+  /**
+   * Why the move window cannot open, or null when it can. The runtime then runs nothing
+   * and gives the agent this reason.
+   *
+   * :param args: The request_move arguments.
+   */
+  static moveWindowRefusal(args) {
+    const c = App.page.customer;
+    if (!c) return "The visitor is not signed in. Moves need sign-in on the page.";
+    if (c.scheduledMove) return `There is already a move scheduled on this account. ${c.scheduledMove.changes ?? "Customer care can change it."}`;
+    if (!c.moveDates) return "No move dates are open right now.";
+    return null;
+  }
+
+  /**
+   * Review a move from the window's choices, the same way the page's own Move form does.
+   * The commit that follows uses this review, whatever date the assistant sent, so the
+   * visitor's choice in the window wins.
+   *
+   * :param args: The request_move arguments ({type?, moveDate?, newAddressId?}).
+   * :param choice: {type?, addressId?, moveDate} chosen in the window.
+   * :return: The review ({ok, quote} or {ok: false, reason}).
+   */
+  static async prepareMove(args, choice) {
+    const type = String(choice.type ?? args.type ?? "transfer").toLowerCase();
+    if (type === "transfer") {
+      if (!choice.addressId) return { ok: false, reason: "Find and choose your new address." };
+      App.page.chooseNewHome(choice.addressId);
+    }
+    if (!choice.moveDate) return { ok: false, reason: "Choose a move date." };
+    const review = await App.page.quoteMove(type, choice.moveDate, type === "transfer" ? choice.addressId : undefined);
+    if (review.ok) App.page.pending.fromWindow = true;
+    return review;
+  }
+
+  /**
+   * SWVP's move window: the visitor finds and chooses the new home (for a transfer) and the
+   * date (the earliest by default), checks the review and schedules it, or cancels. Only
+   * the visitor sees the address; the assistant gets the confirmation and "your new home".
+   *
+   * :param args: The request_move arguments.
+   * :param resolve: Receives true when the visitor schedules the move, and false otherwise.
+   */
+  static openMoveWindow(args, resolve) {
+    const page = App.page;
+    const c = page.customer;
+    let type = String(args.type ?? "transfer").toLowerCase() === "stop" ? "stop" : "transfer";
+    const el = (tag, text, className) => {
+      const node = document.createElement(tag);
+      if (text) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    };
+    const dialog = el("dialog", "", "assistant-review move-window");
+    dialog.setAttribute("aria-labelledby", "move-window-title");
+    const heading = el("h2");
+    heading.id = "move-window-title";
+    heading.tabIndex = -1;
+    heading.autofocus = true;
+    const sentence = el("p");
+    dialog.append(heading, sentence);
+
+    // Moving within the area or leaving it: the assistant's guess, which the visitor can change.
+    const kinds = el("fieldset", "", "choices");
+    kinds.append(el("legend", "What kind of move?"));
+    for (const [value, title, note] of [
+      ["transfer", "Moving to a new home in our area", "Stop here and start at the new home"],
+      ["stop", "Leaving our area", "Stop service here only"],
+    ]) {
+      const choice = el("label", "", "choice");
+      const radio = el("input");
+      radio.type = "radio";
+      radio.name = "move-window-type";
+      radio.value = value;
+      radio.checked = value === type;
+      radio.addEventListener("change", () => {
+        type = value;
+        showType();
+        hideReview();
+      });
+      const text = el("span");
+      text.append(el("strong", title), ` · ${note}`);
+      choice.append(radio, " ", text);
+      kinds.append(choice);
+    }
+
+    // The new home: search as the visitor types (or with Find), then choose a match.
+    let addressId = null;
+    const addressPart = el("div");
+    const label = el("label", "New address");
+    label.htmlFor = "move-window-address";
+    const input = el("input");
+    input.id = "move-window-address";
+    input.type = "search";
+    input.autocomplete = "off";
+    input.placeholder = "Start typing, such as 2210 Willow";
+    const find = el("button", "Find");
+    find.type = "button";
+    const row = el("div", "", "move-window-row");
+    row.append(input, find);
+    const matchBox = el("fieldset", "", "choices");
+    const status = el("p", "", "muted small");
+    status.setAttribute("role", "status");
+    const showMatches = (matches) => {
+      matchBox.replaceChildren(el("legend", "Choose your new home"));
+      const open = matches.filter((m) => m.availableForMoveIn);
+      if (!open.some((m) => m.addressId === addressId)) addressId = null;
+      for (const m of matches) {
+        const choice = el("label", "", m.availableForMoveIn ? "choice" : "choice unavailable");
+        const radio = el("input");
+        radio.type = "radio";
+        radio.name = "move-window-addr";
+        radio.value = m.addressId;
+        radio.disabled = !m.availableForMoveIn;
+        radio.checked = m.availableForMoveIn && (m.addressId === addressId || (!addressId && open.length === 1));
+        if (radio.checked) addressId = m.addressId;
+        radio.addEventListener("change", () => {
+          addressId = m.addressId;
+          hideReview();
+        });
+        const text = el("span");
+        text.append(el("strong", m.address), ` · ${[m.meter, m.note].filter(Boolean).join(" · ")}`);
+        choice.append(radio, " ", text);
+        matchBox.append(choice);
+      }
+      matchBox.hidden = !matches.length;
+    };
+    let searchNumber = 0;
+    const search = async () => {
+      const query = input.value.trim();
+      const mine = ++searchNumber;
+      if (query.length < 3) {
+        status.textContent = query ? "Keep typing: at least 3 characters." : "";
+        return;
+      }
+      status.textContent = "Searching…";
+      const r = await page.findAddress(query);
+      if (mine !== searchNumber) return; // a newer search is on its way
+      status.textContent = r.ok ? (r.matches.length ? "" : r.note) : r.reason;
+      if (r.ok) {
+        showMatches(r.matches);
+        hideReview();
+      }
+    };
+    let typing = null;
+    input.addEventListener("input", () => {
+      clearTimeout(typing);
+      typing = setTimeout(search, 300);
+    });
+    find.addEventListener("click", () => {
+      clearTimeout(typing);
+      search();
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        clearTimeout(typing);
+        search();
+      }
+    });
+    // Start from what is already known: the home chosen on the Move page, or a search.
+    const known = page.addressSearch?.matches ?? [];
+    addressId = page.newHome?.addressId ?? (known.some((m) => m.addressId === args.newAddressId) ? args.newAddressId : null);
+    if (known.length) {
+      input.value = page.addressSearch.query ?? "";
+      showMatches(known);
+    } else {
+      matchBox.hidden = true;
+    }
+    addressPart.append(label, row, matchBox, status);
+
+    const dateLabel = el("label", "Move date");
+    dateLabel.htmlFor = "move-window-date";
+    const date = el("input");
+    date.id = "move-window-date";
+    date.type = "date";
+    date.min = c.moveDates.earliest;
+    date.max = c.moveDates.latest;
+    // The assistant's exact date if it is allowed, the earliest when the visitor asked for
+    // it, and otherwise empty, so the visitor picks a date instead of accepting tomorrow.
+    const asked = args.moveDate && args.moveDate >= c.moveDates.earliest && args.moveDate <= c.moveDates.latest ? args.moveDate : null;
+    date.value = asked ?? (args.earliest ? c.moveDates.earliest : "");
+    date.addEventListener("change", () => hideReview());
+    const dateHelp = el("p", `From ${AssistantMount.readableDate(c.moveDates.earliest)} (the earliest) to ${AssistantMount.readableDate(c.moveDates.latest)}.`, "muted small");
+
+    const error = el("p", "", "error");
+    error.setAttribute("role", "alert");
+    const review = el("dl");
+    review.hidden = true;
+    const reviewButton = el("button", "Review move");
+    reviewButton.type = "button";
+    const confirmButton = el("button");
+    confirmButton.type = "button";
+    confirmButton.hidden = true;
+    const declineButton = el("button", "Cancel", "assistant-decline");
+    declineButton.type = "button";
+    function showType() {
+      const moving = type === "transfer";
+      heading.textContent = moving ? "Schedule your move" : "Stop your service";
+      sentence.textContent = moving
+        ? "Choose your new home and the move date, then check and schedule it. Only you see the address here: the assistant gets the confirmation and calls it \"your new home\"."
+        : `Choose the date to stop service at ${c.serviceAddress}, then check and schedule it.`;
+      addressPart.hidden = !moving;
+      dateLabel.textContent = moving ? "Move date" : "Last day of service";
+      confirmButton.textContent = moving ? "Schedule move" : "Schedule stop";
+    }
+    function hideReview() {
+      review.hidden = true;
+      confirmButton.hidden = true;
+      reviewButton.hidden = false;
+      error.textContent = "";
+    }
+    reviewButton.addEventListener("click", async () => {
+      error.textContent = "";
+      reviewButton.disabled = true;
+      const r = await AssistantMount.prepareMove(args, { type, addressId, moveDate: date.value });
+      reviewButton.disabled = false;
+      if (!r.ok) {
+        error.textContent = r.reason;
+        return;
+      }
+      review.replaceChildren(...Object.entries(AssistantMount.moveDetails(r.quote)).flatMap(([k, v]) => [el("dt", k), el("dd", String(v))]));
+      review.hidden = false;
+      reviewButton.hidden = true;
+      confirmButton.hidden = false;
+      confirmButton.focus();
+    });
+    confirmButton.addEventListener("click", () => dialog.close("confirm"));
+    declineButton.addEventListener("click", () => dialog.close("decline"));
+    dialog.addEventListener("close", () => {
+      clearTimeout(typing);
+      if (dialog.returnValue !== "confirm" && page.pending?.fromWindow) page.cancelPending();
+      AssistantMount.finishDialog(dialog, resolve);
+    });
+    showType();
+    dialog.append(kinds, addressPart, dateLabel, date, dateHelp, error, review, reviewButton, confirmButton, declineButton);
+    document.body.append(dialog);
+    dialog.showModal();
   }
 
   /**

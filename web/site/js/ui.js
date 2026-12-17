@@ -470,6 +470,10 @@ function wire() {
       search();
     }
   });
+  // Choosing a new home on the page lets the assistant move there without seeing the address.
+  $("move-matches").addEventListener("change", (e) => {
+    if (e.target?.name === "move-addr") page.chooseNewHome(e.target.value);
+  });
   for (const radio of document.querySelectorAll('input[name="move-type"]')) {
     radio.addEventListener("change", () => renderMove(page));
   }
@@ -890,6 +894,7 @@ function renderMove(page) {
       if (!m.availableForMoveIn) label.classList.add("unavailable");
       return label;
     }));
+    page.chooseNewHome(document.querySelector('input[name="move-addr"]:checked')?.value ?? null, { silent: true });
     if (page.addressSearch.query && $("move-address").value !== page.addressSearch.query && document.activeElement !== $("move-address")) {
       $("move-address").value = page.addressSearch.query;
     }

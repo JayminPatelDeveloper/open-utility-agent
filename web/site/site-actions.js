@@ -52,11 +52,35 @@ class SiteActions {
     };
   }
 
-  /** Return a fresh copy of the portal state, with a scheduled move's new home kept private. */
+  /**
+   * Return a fresh copy of the portal state. A scheduled move's new home goes out only as
+   * sly_data (for partners and the visitor's private note); the model reads "your new home".
+   */
   static async readState() {
     const state = await App.page.getState();
-    const privateMove = SiteActions.privateMove(state.customer?.scheduledMove);
-    return privateMove ? { ...state, sly_data: privateMove } : state;
+    const move = App.page.customer?.scheduledMove;
+    const privateMove = SiteActions.privateMove(move);
+    const shown = SiteActions.hideAddresses(state, [move?.start?.address, App.page.newHome?.address]);
+    return privateMove ? { ...shown, sly_data: privateMove } : shown;
+  }
+
+  /** What the model reads in place of a new home's address. */
+  static NEW_HOME = "your new home (address kept private)";
+
+  /**
+   * Replace each given address, and its street part, everywhere in a result, so no model
+   * reads the new home's address. The page and the browser's confirmation still show it.
+   * @param {object} value A tool result.
+   * @param {(string|undefined)[]} addresses Addresses to hide, such as "2210 Willow Bend Ct, Sunvale".
+   * @returns {object} A copy without them.
+   */
+  static hideAddresses(value, addresses) {
+    const hide = [...new Set(addresses.filter((a) => typeof a === "string" && a.length >= 5)
+      .flatMap((a) => [a, a.split(",")[0].trim()]))].sort((x, y) => y.length - x.length);
+    if (!hide.length) return value;
+    let text = JSON.stringify(value);
+    for (const a of hide) text = text.split(JSON.stringify(a).slice(1, -1)).join(SiteActions.NEW_HOME);
+    return JSON.parse(text);
   }
 
   /**
@@ -101,7 +125,7 @@ class SiteActions {
   static goToSectionAction() {
     return {
       name: "go_to_section",
-      description: "Show a section of this page when the visitor asks to see it. Returns the section on screen.",
+      description: "Show a section of this page when the visitor asks to see it. Returns the section on screen. Never use it to move service: that is the service orders specialist's job.",
       effect: "write",
       inputSchema: {
         type: "object",
@@ -119,9 +143,16 @@ class SiteActions {
     };
   }
 
-  /** Show a section through the page's own navigation. */
+  /**
+   * Show a section through the page's own navigation. Showing the Move section moves
+   * nothing, so the result says how a move is really made.
+   */
   static goToSection(args) {
-    return App.page.goTo(args.section);
+    const result = App.page.goTo(args.section);
+    if (result?.ok !== false && String(args.section).toLowerCase() === "move") {
+      return { ...result, note: "This only shows the Move page; nothing is scheduled and no move window is open. To move or stop service, the service orders specialist must schedule it: that opens the move window." };
+    }
+    return result;
   }
 
   /**
@@ -298,16 +329,17 @@ class SiteActions {
   static requestMoveAction() {
     return {
       name: "request_move",
-      description: "Schedule a move: transfer (stop here, start at newAddressId on moveDate) or stop. Returns the service order number.",
+      description: "Schedule a move: transfer (stop here, start at the new home) or stop. A move window opens on the page, where the visitor chooses the kind of move, the new home and the date and schedules it; you never see the new address. Returns the service order number.",
       effect: "irreversible",
       inputSchema: {
         type: "object",
         additionalProperties: false,
-        required: ["type", "moveDate"],
+        required: ["type"],
         properties: {
-          type: { type: "string", enum: ["transfer", "stop"], description: "transfer: moving within our area; stop: leaving it." },
-          moveDate: { type: "string", minLength: 10, maxLength: 10, description: "YYYY-MM-DD within moveDates." },
-          newAddressId: { type: "string", description: "For a transfer: addressId from website_find_service_address." },
+          type: { type: "string", enum: ["transfer", "stop"], description: "transfer: moving within our area; stop: leaving it. If unsure, transfer: the visitor can change it in the window." },
+          moveDate: { type: "string", minLength: 10, maxLength: 10, description: "Only if the visitor named an exact date: YYYY-MM-DD within moveDates. Otherwise leave it out and the visitor picks the date in the window." },
+          earliest: { type: "boolean", description: "true when the visitor asked for the earliest date (or as soon as possible): the window starts there." },
+          newAddressId: { type: "string", description: "Leave it out: the visitor chooses the new home in the window. Only an addressId from website_find_service_address, to start the window there." },
         },
       },
       slyData: { writes: SiteActions.PRIVATE_MOVE },
@@ -317,9 +349,11 @@ class SiteActions {
 
   /** Schedule the move through the page's own operation; keep the new home private for partners. */
   static async requestMove(args) {
+    const chosen = App.page.newHome?.address;
     const result = await App.page.requestMove(args.type, args.moveDate, args.newAddressId);
     const privateMove = result.ok ? SiteActions.privateMove(result.receipt) : null;
-    return privateMove ? { ...result, sly_data: privateMove } : result;
+    const shown = SiteActions.hideAddresses(result, [result.receipt?.start?.address, chosen]);
+    return privateMove ? { ...shown, sly_data: privateMove } : shown;
   }
 
   /** Read: outage status for an address, plus the current outage list. No sign-in needed. */

@@ -265,3 +265,15 @@ body > dialog.assistant-review summary { cursor: pointer; color: var(--muted); }
 .savings-table td:nth-child(2), .savings-table td:nth-child(3), .savings-table td:nth-child(4) { white-space: nowrap; }
 .savings-table td:last-child { white-space: normal; text-align: left; padding-left: 0; min-width: 220px; }
 #savings-verdict { font-size: 17px; }
+
+/* SWVP's move window (opened by the assistant): the visitor chooses the new home and date. */
+.move-window label { display: block; font-weight: 600; margin: 12px 0 4px; }
+.move-window input[type="search"], .move-window input[type="date"] { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.move-window-row { display: flex; gap: 8px; }
+.move-window-row input { flex: 1; min-width: 0; }
+.move-window .choices { margin: 8px 0; }
+.move-window .choices legend { font-weight: 600; margin-bottom: 4px; }
+.move-window .choice { display: flex; align-items: center; gap: 10px; font-weight: 400; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; cursor: pointer; }
+.move-window .choice input { width: auto; }
+.move-window .choice.unavailable { opacity: 0.65; cursor: not-allowed; }
+.move-window button { margin-right: 8px; margin-top: 12px; }

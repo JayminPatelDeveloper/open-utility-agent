@@ -606,8 +606,7 @@ test("private context: a scheduled move's new home goes to partners as sly_data,
   const moveDate = (await App.page.getState()).customer.moveDates.earliest;
   const reg = await registry();
   const model = new ScriptedModel([
-    { tool: "swvp_service_orders", arguments: { request: `Transfer service to 2210 Willow Bend Ct on ${moveDate}.` } },
-    { tool: "website_find_service_address", arguments: { query: "2210 Willow Bend" } },
+    { tool: "swvp_service_orders", arguments: { request: `Transfer on ${moveDate}.` } },
     { tool: "website_request_move", arguments: { type: "transfer", moveDate, newAddressId: "P-2210" } },
     { text: "Scheduled: service order SO-000000." },
     { text: "Your move is scheduled." },
@@ -620,6 +619,97 @@ test("private context: a scheduled move's new home goes to partners as sly_data,
   const seen = JSON.stringify(model.calls.map((call) => call.messages));
   assert.ok(seen.includes("SO-"), "the model gets the service order number");
   assert.ok(!seen.includes("sly_data") && !seen.includes("new_home_address"), "the model never gets the private field");
+});
+
+/** The visitor in SWVP's move window: find and choose a home, pick a date, review, schedule. */
+function moveWindowVisitor(choice, seen) {
+  return async (items) => {
+    const args = items[0].arguments;
+    const refusal = AssistantMount.moveWindowRefusal(args);
+    if (refusal) throw new Error(refusal);
+    if (choice.search) await App.page.findAddress(choice.search);
+    const addressId = choice.addressId ?? App.page.newHome?.addressId;
+    const review = await AssistantMount.prepareMove(args, { type: choice.type, addressId, moveDate: choice.moveDate });
+    assert.equal(review.ok, true, review.reason);
+    seen.push(AssistantMount.moveDetails(review.quote));
+    return true;
+  };
+}
+
+test("move window: the visitor chooses the new home and date on the page; no model ever reads the address", async () => {
+  App.page.signOut();
+  assert.equal((await App.page.signIn("priya.shah", "demo-priya")).ok, true);
+  const dates = (await App.page.getState()).customer.moveDates;
+  const loaded = await load();
+  const reg = await registry();
+  const model = new ScriptedModel([
+    { tool: "swvp_service_orders", arguments: { request: "Transfer, the earliest date." } },
+    { tool: "website_request_move", arguments: { type: "transfer" } },
+    { text: "Scheduled: service order SO-000000 to your new home." },
+    { text: "Your move to your new home is scheduled." },
+  ]);
+  const shown = [];
+  const ctx = { ...context(loaded, reg, model), slyData: {}, confirmWebsiteActions: moveWindowVisitor({ search: "2210 Willow Bend", addressId: "P-2210", moveDate: dates.earliest }, shown) };
+  await runAgent(ctx, ctx.frontMan, "Move my electricity, water and gas to my new home.", null, []);
+  assert.ok(model.toolNames(1).includes("website_request_move"));
+  assert.ok(!model.toolNames(1).includes("website_find_service_address"), "service orders cannot search addresses: the visitor chooses in the window");
+  assert.ok(Object.keys(shown[0]).some((k) => k.includes("2210 Willow Bend Ct")), "the visitor sees the address in the window");
+  assert.match(shown[0]["Move date"], /earliest date available/);
+  const receipt = model.toolResults(2).at(-1).result.receipt;
+  assert.match(receipt.confirmation, /^SO-\d{6}$/);
+  assert.match(JSON.stringify(receipt), /your new home/);
+  assert.deepEqual(ctx.slyData, { new_home_address: "2210 Willow Bend Ct, Sunvale", move_date: dates.earliest }, "partners still get the new home privately");
+  const seen = JSON.stringify(model.calls.map((call) => call.messages));
+  assert.ok(!seen.includes("Willow Bend"), "no model ever reads the new home's address");
+  // Later reads of the scheduled move hide it too, while still passing it privately.
+  const entry = reg.catalog({ base: BASE, network: NETWORK }).find((e) => e.name === "get_portal_state");
+  const [later] = await reg.execute(reg.prepare({ kind: "action", action: entry.ref, arguments: {} }), async () => true, "test-later");
+  assert.ok(!JSON.stringify(later.result).includes("Willow Bend"), "the model's copy hides the address");
+  assert.equal(later.slyData.new_home_address, "2210 Willow Bend Ct, Sunvale", "the private copy keeps it");
+  // A second move is refused before any window opens.
+  assert.match(AssistantMount.moveWindowRefusal({ type: "transfer" }), /already a move scheduled/);
+});
+
+test("move window: the visitor's date wins over the assistant's, and a home chosen on the Move page is used", async () => {
+  App.page.signOut();
+  assert.equal((await App.page.signIn("priya.shah", "demo-priya")).ok, true);
+  const dates = (await App.page.getState()).customer.moveDates;
+  assert.equal((await App.page.findAddress("2210 Willow Bend")).ok, true);
+  App.page.chooseNewHome("P-2210");
+  assert.equal((await App.page.getState()).customer.newHomeOnPage.chosen, true);
+  const reg = await registry();
+  const later = new Date(Date.parse(`${dates.earliest}T12:00:00Z`) + 14 * 86400000).toISOString().slice(0, 10);
+  const shown = [];
+  const entry = reg.catalog({ base: BASE, network: NETWORK }).find((e) => e.name === "request_move");
+  const plan = reg.prepare({ kind: "action", action: entry.ref, arguments: { type: "transfer", moveDate: dates.earliest } });
+  const [done] = await reg.execute(plan, moveWindowVisitor({ moveDate: later }, shown), "test-window-date");
+  assert.equal(done.status, "succeeded");
+  assert.equal(done.result.receipt.moveDate, later, "the commit uses the window's review");
+  assert.ok(!JSON.stringify(done.result).includes("Willow Bend"));
+  assert.equal(done.slyData.move_date, later);
+});
+
+test("move window: the visitor can turn the assistant's transfer into a stop", async () => {
+  App.page.signOut();
+  assert.equal((await App.page.signIn("maria.lopez", "demo-maria")).ok, true);
+  const dates = (await App.page.getState()).customer.moveDates;
+  const reg = await registry();
+  const entry = reg.catalog({ base: BASE, network: NETWORK }).find((e) => e.name === "request_move");
+  const plan = reg.prepare({ kind: "action", action: entry.ref, arguments: { type: "transfer" } });
+  const shown = [];
+  const [done] = await reg.execute(plan, moveWindowVisitor({ type: "stop", moveDate: dates.earliest }, shown), "test-window-stop");
+  assert.equal(done.status, "succeeded");
+  assert.equal(shown[0].Request, "Stop service");
+  assert.match(done.result.receipt.confirmation, /^SO-\d{6}$/);
+  assert.equal(done.result.receipt.start ?? null, null, "a stop starts nowhere");
+});
+
+test("showing the Move page says that nothing was moved and no window opened", async () => {
+  const reg = await registry();
+  const shown = await runAction(reg, "go_to_section", { section: "move" });
+  assert.equal(shown.currentSection, "move");
+  assert.match(shown.note, /nothing is scheduled and no move window is open/);
+  assert.equal((await runAction(reg, "go_to_section", { section: "pay" })).note, undefined);
 });
 
 test("savings advice and a due date extension through the runtime (Maria)", async () => {

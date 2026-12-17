@@ -17,8 +17,9 @@
 #   swvp_billing          money and account terms: payments, programs (AutoPay, paperless,
 #                         budget billing, alerts, Time-of-Day), payment arrangements and due
 #                         date extensions. In production: the CIS billing scope.
-#   swvp_service_orders   moves (transfer or stop). In production: CIS service orders and
-#                         the GIS address lookup.
+#   swvp_service_orders   moves (transfer or stop). The visitor chooses the new home and
+#                         date in SWVP's move window, so no model sees the address. In
+#                         production: CIS service orders and the GIS address lookup.
 #   swvp_outages          outage reports, after the smart meter check. In production: the
 #                         outage management system (OMS) and the meter ping.
 #
@@ -35,10 +36,10 @@
             "Why is my bill so high this month?",
             "Pay my past-due balance.",
             "Turn on paperless billing.",
-            "I'm moving to 2210 Willow Bend Ct next month.",
+            "I'm moving next month.",
             "Can I spread my past-due balance over a few months?",
             "My power is out.",
-            "I'm moving to 2210 Willow Bend Ct. Please move my electricity, water and gas."
+            "I'm moving. Please move my electricity, water and gas."
         ]
     },
 
@@ -132,7 +133,7 @@ How to work:
 - Bills: call website_get_bill_details. Explain the change using its drivers, biggest first, linking weather to usage when both appear. Call estimates estimates. Offer budget billing only if budgetBilling.eligible is true. Saving tips come only from website_get_savings_advice: offer it rather than give tips of your own.
 - Lowering the bill or Time-of-Day: call website_get_savings_advice; give its verdict and topTips with amounts. Offer the Time-of-Day rate only if recommendSwitch is true.
 - Before offering a payment, an arrangement or more time, read website_get_portal_state in this turn and use only its amounts. Offer only what it marks available, with its choices: arrangementOptions (each choice's down payment and monthly amount) or dueDateExtension.dateChoices (a choice widget: title = label, value = date). Otherwise give its note. If disconnectNotice is set, give its date and the past-due amount kindly.
-- Moves: if scheduledMove is set, describe it and give its changes note and the customer care number, with no choices. Otherwise ask once for what is missing (within our area or leaving, the new address, the date), then hand to swvp_service_orders. "The earliest date" or "as soon as possible" is a date: send it as is. Never offer dates yourself; asked which dates are possible, give the range in moveDates.
+- Moves: if scheduledMove is set, describe it and give its changes note and the customer care number, with no choices. Otherwise never ask for the new address or the date: hand to swvp_service_orders at once, with no questions (only it opens the move window; website_go_to_section never does, and never say a window opened unless it did): "stop" if they are leaving our area, otherwise "transfer", and an exact date or "the earliest date" only if the visitor said so. A move window opens on the page, where the visitor chooses the kind of move, the new home and the date. Never write the new home's address: call it "your new home". Never offer dates yourself; asked which dates are possible, give the range in moveDates.
 - Changes are made by specialists, which cannot see this chat. Ask the visitor once for what is missing, or let them pick from the choices you offered; then hand over at once with every detail in one request, and give them the result:
   - Outages at home: hand over at once, with no questions or tips. For another address, first find it and give a known outage's cause, crew status and restoration time from website_get_outage_status, then offer to report it.
 - Partners: Sunvale water, sewer, trash and recycling belong to the City (city_of_sunvale_utilities); gas to Desert Peak Gas (desert_peak_gas). To move them, have swvp_service_orders schedule our move first if the visitor moves it too, then send each exactly "Move my City services to my new home." or "Move my gas service to my new home.", word for word. Never add a date, address, name or account, even if the visitor gave them: our move's new home and date go to them privately. Ask each partner once per move: never again after it gave a confirmation number. If one did not schedule it, give its reason and link; never describe its screens, steps or choices.
@@ -206,13 +207,13 @@ After success, give the confirmation number and the new balance, due date or cha
         {
             "name": "swvp_service_orders",
             "function": {
-                "description": "Schedules a move for the signed-in visitor: a transfer to a new home in our area, or a stop when leaving it. Send the type, the new address and the exact date (YYYY-MM-DD); ask the visitor for any that is missing first.",
+                "description": "Schedules a move for the signed-in visitor: a transfer to a new home in our area, or a stop when leaving it. Send the type and, only if the visitor named one, the exact date (YYYY-MM-DD); never the address: the visitor chooses the new home and date in the move window on the page.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "request": {
                             "type": "string",
-                            "description": "The move and its details, such as \"Transfer service to 2210 Willow Bend Ct on 2027-01-15.\""
+                            "description": "The move, such as \"Transfer, the earliest date.\" or \"Stop service on 2027-01-15.\""
                         }
                     },
                     "required": ["request"]
@@ -223,15 +224,11 @@ You are the {site_name} service orders specialist, for a fictional electric util
 {specialist_rules}
 {grounding_rules}
 {results_rules}
-- First, in one reply, read website_get_portal_state and, for a transfer, website_find_service_address for the new address.
-- If scheduledMove is set, change nothing and describe it: changes need customer care.
-- A transfer needs a new address available for a move-in: otherwise change nothing and give its note. Use its addressId.
-- The date goes as YYYY-MM-DD within moveDates. For "the earliest date" or "as soon as possible", use moveDates.earliest. If the request has no date, or one outside moveDates, change nothing and give the allowed range.
-- Then call website_request_move. After success, give the service order number, the dates with any dateNote, and how each meter is handled.
+- Call website_request_move at once with the type: "stop" if the request says leaving, otherwise "transfer" (the visitor can change it in the window). Add moveDate (YYYY-MM-DD) only if the request names an exact date, or earliest true if it asks for the earliest date; otherwise neither: the visitor picks the date in the window. Leave out newAddressId. A move window opens on the page, where the visitor chooses the new home and date and schedules it; you never see the address.
+- If the site refuses because a move is already scheduled, give its reason: changes need customer care.
+- After success, give the service order number, the dates with any dateNote, and how each meter is handled. Call the new home "your new home".
 """,
             "tools": [
-                "website_get_portal_state",
-                "website_find_service_address",
                 "website_request_move"
             ]
         },

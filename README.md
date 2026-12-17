@@ -16,7 +16,9 @@ water and gas", SWVP schedules its own move, then its agent asks the City's agen
 company's agent, each after the customer agrees on a consent card. The customer signs in to
 each company's account in that **company's own window**. The new home's address and the move
 date travel to each partner as **private context (`sly_data`)**, which no AI model reads; the
-partner's window shows them for the customer to check. SWVP's chat gets back only
+partner's window shows them for the customer to check. The customer chooses the new home and
+date in **SWVP's own move window**, which the assistant opens on the page, so **no AI model
+ever sees the address**: the assistant reads only "your new home". SWVP's chat gets back only
 confirmation numbers, dates and fees.
 
 ## Why build this, when the website already has self-service?
@@ -150,6 +152,19 @@ Visitor's browser, on SWVP's page
   in the chat's "Private to you" note (`allow.to_upstream`), and each partner's move action
   reads them (`slyData.reads`) to fill in its window. The runtime keeps them out of every model
   request. Logins and account details stay in each partner's own window.
+- **Keeping the address out of the chat.** If the visitor types the address in the chat, the
+  model has seen it, and a model could repeat it in a partner request despite the fixed
+  sentence. So, as the organizers recommend, the address stays out of the chat entirely:
+  asked to move, the assistant never asks for the address or date. The service orders
+  specialist calls `request_move` with only the type, and SWVP's **move window** opens on the
+  page (`AssistantMount.openMoveWindow` in `site.js`, in place of the plain confirmation): the
+  visitor finds and chooses the new home, picks the date (the earliest by default), checks the
+  review and selects **Schedule move**. The commit uses that review, so the visitor's choice
+  wins over anything the model sent. Every result the model reads (the move receipt, the
+  scheduled move) says "your new home" instead of the street (`SiteActions.hideAddresses`), and
+  the specialist has no address search at all. A home already chosen on the Move page starts
+  the window there. The window, the "Private to you" note and the partner windows show the
+  address to the visitor only. `tests/agent.test.mjs` checks that no model message contains it.
 - **Who may call.** Each partner's `js/partners.js` lists SWVP's live origin; its bridge
   shares its read and its move window with that origin only (never `*`).
 - **Desert Peak Gas** works like the City, with one real-world difference: turning gas on
@@ -241,9 +256,11 @@ The full step-by-step test of the assistant, with the expected answers, is in [T
   Hill Dr (linked to outage OUT-2041 in Copper Creek). Data: `tibco-mock/data/outages.mjs`;
   services: `tibco-mock/services/oms.mjs` (OMS + MDMS meter ping).
 - **Move electricity, water and gas in one request** (as Priya): ask SWVP's assistant "I'm
-  moving to 2210 Willow Bend Ct on January 20, 2027. Please move my electricity, water and gas."
-  Confirm SWVP's own move in the page's pop-up: a **"Private to you"** note in the chat shows the
-  new home and date, kept as private context. Then allow the **City of Sunvale Utilities** card:
+  moving within the area. Please move my electricity, water and gas." SWVP's **move window**
+  opens: find and choose 2210 Willow Bend Ct, keep the earliest date (or pick another), check
+  the review and select **Schedule move**. A **"Private to you"** note in the chat shows the
+  new home and date, kept as private context; the assistant itself says only "your new home".
+  Then allow the **City of Sunvale Utilities** card:
   the City's window shows **"Shared privately by …"** with the new home and date already filled
   in. Sign in with the demo City customer **Priya S.** (a different login from SWVP's), check
   the details and select **Move my City services**. Then allow the **Desert Peak Gas** card:

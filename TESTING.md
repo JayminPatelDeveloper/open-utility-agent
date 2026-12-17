@@ -72,10 +72,11 @@ dates written like 2026-12-23.
 
 | # | Send | Expect | Agents |
 |---|---|---|---|
-| 1 | `I'm moving next month.` | Asks once for what is missing: within the area or leaving, the new address, the exact date. Then start a **New chat**. | front desk |
-| 2 | `I'm moving to 2210 Willow Bend Ct on the earliest date you can do. Please move my electricity, water and gas.` | No date question: says it is the earliest date available. Browser confirm → SO- number. City consent card → City window with the green "Shared privately" box and the address filled in → sign in, confirm → TR- number. Gas consent card → gas window → pick an appointment, tick adult at home, confirm → GS- number. One answer with all three numbers. | front desk → service orders → City of Sunvale → Desert Peak Gas |
+| 1 | `I'm moving next month.` | No questions: SWVP's move window opens at once. At the top, choose **Moving to a new home in our area** or **Leaving our area** (leaving hides the address). The date is empty ("next month" is not a date): pick one. Type `2210 Wil` slowly: matches appear below as you type. Then **Cancel**, and start a **New chat**. | front desk → service orders |
+| 2 | `I'm moving within the area on the earliest date you can do. Please move my electricity, water and gas.` | No address or date question. **SWVP's move window** opens with the date at the earliest: find `2210 Willow`, choose it, **Review move** (shows "the earliest date available"), **Schedule move** → SO- number. Consent cards exactly the fixed sentences. City window → sign in, confirm → TR-. Gas window → appointment, adult at home, confirm → GS-. One answer with all three numbers that says "your new home", never the street; the "Private to you" note shows the address. | front desk → service orders → City of Sunvale → Desert Peak Gas |
 | 3 | `Can I change my move date?` | Describes the scheduled move; changes need customer care. No date choices. | front desk |
 | 5 | (New chat, before any move) `What dates can I move on?` | The range from the account (tomorrow to about 60 days out); no made-up list of dates. | front desk |
+| 6 | (Sign out and in, New chat, reset the partner sites' demo data.) On **Moving?**, find `2210 Willow` and choose it; do not submit. Then send `Move my electricity, water and gas to my new home.` | The move window opens with 2210 Willow Bend Ct already chosen; pick a date two weeks out → the receipt uses your date, not the earliest. Rest as step 2. | front desk → service orders → City of Sunvale → Desert Peak Gas |
 | 4 | `What's the best way for me to save money?` | EV charging after 10 pm is the biggest saving. | front desk |
 
 Before step 2, reset the City and gas sites' demo data if an earlier test moved another
